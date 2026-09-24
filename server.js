@@ -123,9 +123,66 @@ async function connectDB() {
       console.error("⚠️ Error creating indexes (non-fatal):", indexErr);
     }
 
+    // Auto-migrate legacy dispositions (DC -> Disconnected, DNC -> Do Not Call)
+    try {
+      await autoMigrateDispositions(db);
+    } catch (migErr) {
+      console.error("⚠️ Error running disposition auto-migration (non-fatal):", migErr);
+    }
+
   } catch (err) {
     console.error("Error connecting to MongoDB:", err);
     process.exit(1);
+  }
+}
+
+// Auto-migration helper for legacy dispositions
+async function autoMigrateDispositions(database) {
+  const legacyLeadsCount = await database.collection("leads").countDocuments({ DISPOSITION: { $in: ["DC", "DNC"] } });
+  if (legacyLeadsCount > 0) {
+    await database.collection("leads").updateMany({ DISPOSITION: "DC" }, { $set: { DISPOSITION: "Disconnected" } });
+    await database.collection("leads").updateMany({ DISPOSITION: "DNC" }, { $set: { DISPOSITION: "Do Not Call" } });
+    console.log(`🔄 Auto-migrated ${legacyLeadsCount} legacy lead dispositions to Disconnected / Do Not Call`);
+  }
+
+  const usersWithLegacy = await database.collection("users").find({
+    $or: [
+      { "stats.DC": { $exists: true } },
+      { "stats.DNC": { $exists: true } },
+      { "manualCallStats.DC": { $exists: true } },
+      { "manualCallStats.DNC": { $exists: true } }
+    ]
+  }).toArray();
+
+  for (const u of usersWithLegacy) {
+    const updateDoc = {};
+    if (u.stats) {
+      const stats = { ...u.stats };
+      if (stats.DC !== undefined) {
+        stats.Disconnected = (stats.Disconnected || 0) + stats.DC;
+        delete stats.DC;
+      }
+      if (stats.DNC !== undefined) {
+        stats['Do Not Call'] = (stats['Do Not Call'] || 0) + stats.DNC;
+        delete stats.DNC;
+      }
+      updateDoc.stats = stats;
+    }
+    if (u.manualCallStats) {
+      const m = { ...u.manualCallStats };
+      if (m.DC !== undefined) {
+        m.Disconnected = (m.Disconnected || 0) + m.DC;
+        delete m.DC;
+      }
+      if (m.DNC !== undefined) {
+        m['Do Not Call'] = (m['Do Not Call'] || 0) + m.DNC;
+        delete m.DNC;
+      }
+      updateDoc.manualCallStats = m;
+    }
+    if (Object.keys(updateDoc).length > 0) {
+      await database.collection("users").updateOne({ _id: u._id }, { $set: updateDoc });
+    }
   }
 }
 
@@ -431,8 +488,8 @@ app.get("/admin/users/:id/stats", authAdmin, async (req, res) => {
 
     const totalCalled = Object.values(dispositions).reduce((a, b) => a + b, 0);
 
-    // Calculate Contact Rate (excluding NA, VM, DC, WN)
-    const nonContactDispos = ['NA', 'VM', 'DC', 'WN'];
+    // Calculate Contact Rate (excluding NA, VM, DC, Disconnected, WN)
+    const nonContactDispos = ['NA', 'VM', 'DC', 'Disconnected', 'WN'];
     const totalContacts = Object.entries(dispositions)
       .filter(([key]) => !nonContactDispos.includes(key))
       .reduce((sum, [, value]) => sum + value, 0);

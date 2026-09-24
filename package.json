@@ -7,7 +7,8 @@
     "start": "node server.js",
     "build": "webpack",
     "migrate": "node migrate-users.js",
-    "migrate-leads": "node migrate-leads.js"
+    "migrate-leads": "node migrate-leads.js",
+    "migrate-dispositions": "node scripts/migrate-dispositions.js"
   },
   "dependencies": {
     "@ringcentral/sdk": "^5.0.5",

@@ -435,17 +435,19 @@ function showRow(index) {
           <select id="dispositionSelect">
             <option value="">Select...</option>
             <option value="NA">NA</option>
-            <option value="DNC">DNC</option>
+            <option value="Do Not Call">Do Not Call</option>
             <option value="ADP">ADP</option>
             <option value="WN">WN</option>
             <option value="VM">VM</option>
-            <option value="DC">DC</option>
+            <option value="Disconnected">Disconnected</option>
             <option value="ND/SD">ND/SD</option>
             <option value="FUTURE">FUTURE</option>
             <option value="KICKED">KICKED</option>
             <option value="NI">NI</option>
             <option value="HU">HU</option>
             <option value="Callback">Callback</option>
+            <option value="DC" style="display:none;">DC</option>
+            <option value="DNC" style="display:none;">DNC</option>
           </select>
         </div>
         <div id="callback-section" class="row-item" style="display: none;">
@@ -478,7 +480,10 @@ function showRow(index) {
   `;
 
     const select = document.getElementById('dispositionSelect');
-    select.value = (row['DISPOSITION'] || '');
+    let currentDispo = row['DISPOSITION'] || '';
+    if (currentDispo === 'DC') currentDispo = 'Disconnected';
+    if (currentDispo === 'DNC') currentDispo = 'Do Not Call';
+    select.value = currentDispo;
     select.addEventListener('change', handleDispositionChange);
 
     const callbackSection = document.getElementById('callback-section');
@@ -712,14 +717,14 @@ function updateHistory() {
 function updateCounters() {
     const c = document.getElementById('counters');
     if (!c) return;
-    const noAnswerDispositions = ['NA', 'VM', 'DC'];
+    const noAnswerDispositions = ['NA', 'VM', 'DC', 'Disconnected'];
     let totalNoAnswer = 0;
     noAnswerDispositions.forEach(d => { if (state.sessionDispositions[d]) totalNoAnswer += state.sessionDispositions[d]; });
     const totalSession = Object.values(state.sessionDispositions).reduce((s, v) => s + (v || 0), 0);
     const noAnswerPercentage = totalSession > 0 ? ((totalNoAnswer / totalSession) * 100).toFixed(1) : 0;
     c.innerHTML = `
     <div class="percentage-container">
-      <div class="counter-row"><span class="counter-label">No answer (NA, VM, DC):</span><span class="counter-value">${noAnswerPercentage}%</span></div>
+      <div class="counter-row"><span class="counter-label">No answer (NA, VM, Disconnected):</span><span class="counter-value">${noAnswerPercentage}%</span></div>
       <div class="counter-row"><span class="counter-label">Total in session:</span><span class="counter-value">${totalSession}</span></div>
       <div class="counter-row"><span class="counter-label">No answer:</span><span class="counter-value">${totalNoAnswer}</span></div>
     </div>`;
@@ -807,13 +812,13 @@ function exportSummaryTXT() {
         text += 'No dispositions recorded in this session.\n';
     } else {
         for (const [k, v] of Object.entries(state.sessionDispositions)) text += `${k}: ${v}\n`;
-        const noAnswerDispositions = ['NA', 'VM', 'DC'];
+        const noAnswerDispositions = ['NA', 'VM', 'DC', 'Disconnected'];
         let totalNoAnswer = 0;
         noAnswerDispositions.forEach(d => { if (state.sessionDispositions[d]) totalNoAnswer += state.sessionDispositions[d]; });
         const totalSession = Object.values(state.sessionDispositions).reduce((s, v) => s + (v || 0), 0);
         const noAnswerPercentage = totalSession > 0 ? ((totalNoAnswer / totalSession) * 100).toFixed(1) : 0;
-        text += `\nNo answer (NA, VM, DC): ${totalNoAnswer} (${noAnswerPercentage}%)`;
-        const nonContacts = ['NA', 'VM', 'DC'];
+        text += `\nNo answer (NA, VM, Disconnected): ${totalNoAnswer} (${noAnswerPercentage}%)`;
+        const nonContacts = ['NA', 'VM', 'DC', 'Disconnected'];
         let totalContacts = 0;
         Object.keys(state.sessionDispositions).forEach(d => { if (!nonContacts.includes(d)) totalContacts += state.sessionDispositions[d]; });
         text += `\nContacts: ${totalContacts}`;

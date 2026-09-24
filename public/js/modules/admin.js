@@ -109,10 +109,10 @@ export async function loadUsersSummary() {
         }
         usersSummaryDiv.innerHTML = users.map(user => {
             const stats = user.stats || {};
-            const sinRespuesta = (stats.NA || 0) + (stats.VM || 0) + (stats.DC || 0);
+            const sinRespuesta = (stats.NA || 0) + (stats.VM || 0) + (stats.DC || 0) + (stats.Disconnected || 0);
             const leads = (stats.FUTURE || 0) + (stats['ND/SD'] || 0);
             const contactos = Object.keys(stats).reduce((acc, key) => {
-                if (key !== 'NA' && key !== 'VM' && key !== 'DC') {
+                if (key !== 'NA' && key !== 'VM' && key !== 'DC' && key !== 'Disconnected') {
                     return acc + stats[key];
                 }
                 return acc;
@@ -709,8 +709,10 @@ export function openAdminEditLeadModal(leadId) {
     document.getElementById('editLeadName').value = lead.Name || '';
     document.getElementById('editLeadPhone').value = lead.Phone || '';
     document.getElementById('editLeadEmail').value = lead.Email || '';
-    document.getElementById('editLeadProduct').value = lead.Product || '';
-    document.getElementById('editLeadDisposition').value = lead.DISPOSITION || '';
+    let dispo = lead.DISPOSITION || '';
+    if (dispo === 'DC') dispo = 'Disconnected';
+    if (dispo === 'DNC') dispo = 'Do Not Call';
+    document.getElementById('editLeadDisposition').value = dispo;
     document.getElementById('editLeadPrevCompany').value = lead['Prev. Company'] || '';
     document.getElementById('editLeadListName').value = lead.listName || '';
     document.getElementById('editLeadAddress').value = lead.Address || '';
@@ -919,7 +921,7 @@ async function loadAnalyticsDashboard() {
         const stats = await resp.json();
 
         const totalCalls = Object.values(stats).reduce((a, b) => a + b, 0);
-        const nonContactDispos = ['NA', 'VM', 'DC', 'WN'];
+        const nonContactDispos = ['NA', 'VM', 'DC', 'Disconnected', 'WN'];
         const leadDispos = ['FUTURE', 'ND/SD'];
         const totalContacts = Object.entries(stats).filter(([key]) => !nonContactDispos.includes(key)).reduce((sum, [, value]) => sum + value, 0);
         const totalLeads = Object.entries(stats).filter(([key]) => leadDispos.includes(key)).reduce((sum, [, value]) => sum + value, 0);
@@ -948,7 +950,7 @@ async function loadAgentPerformanceChart() {
         const labels = agents.map(a => a.username);
         const conversionRates = agents.map(a => {
             const stats = a.stats || {};
-            const nonContactDispos = ['NA', 'VM', 'DC', 'WN'];
+            const nonContactDispos = ['NA', 'VM', 'DC', 'Disconnected', 'WN'];
             const leadDispos = ['FUTURE', 'ND/SD'];
             const totalContacts = Object.entries(stats).filter(([key]) => !nonContactDispos.includes(key)).reduce((sum, [, value]) => sum + value, 0);
             const totalLeads = Object.entries(stats).filter(([key]) => leadDispos.includes(key)).reduce((sum, [, value]) => sum + value, 0);

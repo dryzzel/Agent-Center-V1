@@ -937,7 +937,10 @@ function openAdminEditLeadModal(leadId) {
   document.getElementById('editLeadPhone').value = lead.Phone || '';
   document.getElementById('editLeadEmail').value = lead.Email || '';
   document.getElementById('editLeadProduct').value = lead.Product || '';
-  document.getElementById('editLeadDisposition').value = lead.DISPOSITION || '';
+  let dispo = lead.DISPOSITION || '';
+  if (dispo === 'DC') dispo = 'Disconnected';
+  if (dispo === 'DNC') dispo = 'Do Not Call';
+  document.getElementById('editLeadDisposition').value = dispo;
   document.getElementById('editLeadPrevCompany').value = lead['Prev. Company'] || '';
   document.getElementById('editLeadListName').value = lead.listName || '';
   document.getElementById('editLeadAddress').value = lead.Address || '';
@@ -1297,10 +1300,10 @@ async function loadUsersSummary() {
     }
     usersSummaryDiv.innerHTML = users.map(user => {
       const stats = user.stats || {};
-      const sinRespuesta = (stats.NA || 0) + (stats.VM || 0) + (stats.DC || 0);
+      const sinRespuesta = (stats.NA || 0) + (stats.VM || 0) + (stats.DC || 0) + (stats.Disconnected || 0);
       const leads = (stats.FUTURE || 0) + (stats['ND/SD'] || 0);
       const contactos = Object.keys(stats).reduce((acc, key) => {
-        if (key !== 'NA' && key !== 'VM' && key !== 'DC') {
+        if (key !== 'NA' && key !== 'VM' && key !== 'DC' && key !== 'Disconnected') {
           return acc + stats[key];
         }
         return acc;
@@ -1528,7 +1531,7 @@ async function loadAnalyticsDashboard() {
 
     // Calculate Global Metrics
     const totalCalls = Object.values(stats).reduce((a, b) => a + b, 0);
-    const nonContactDispos = ['NA', 'VM', 'DC', 'WN'];
+    const nonContactDispos = ['NA', 'VM', 'DC', 'Disconnected', 'WN'];
     const leadDispos = ['FUTURE', 'ND/SD'];
 
     const totalContacts = Object.entries(stats)
@@ -1579,7 +1582,7 @@ async function loadAgentPerformanceChart() {
     const conversionRates = agents.map(a => {
       // Calculate conversion rate from stats
       const stats = a.stats || {};
-      const nonContactDispos = ['NA', 'VM', 'DC', 'WN'];
+      const nonContactDispos = ['NA', 'VM', 'DC', 'Disconnected', 'WN'];
       const leadDispos = ['FUTURE', 'ND/SD'];
 
       const totalContacts = Object.entries(stats)
@@ -1997,17 +2000,19 @@ function showRow(index) {
           <select id="dispositionSelect">
             <option value="">Select...</option>
             <option value="NA">NA</option>
-            <option value="DNC">DNC</option>
+            <option value="Do Not Call">Do Not Call</option>
             <option value="ADP">ADP</option>
             <option value="WN">WN</option>
             <option value="VM">VM</option>
-            <option value="DC">DC</option>
+            <option value="Disconnected">Disconnected</option>
             <option value="ND/SD">ND/SD</option>
             <option value="FUTURE">FUTURE</option>
             <option value="KICKED">KICKED</option>
             <option value="NI">NI</option>
             <option value="HU">HU</option>
             <option value="Callback">Callback</option>
+            <option value="DC" style="display:none;">DC</option>
+            <option value="DNC" style="display:none;">DNC</option>
           </select>
         </div>
 
@@ -2032,7 +2037,10 @@ function showRow(index) {
   `;
 
   const select = document.getElementById('dispositionSelect');
-  select.value = (row['DISPOSITION'] || '');
+  let currentDispo = row['DISPOSITION'] || '';
+  if (currentDispo === 'DC') currentDispo = 'Disconnected';
+  if (currentDispo === 'DNC') currentDispo = 'Do Not Call';
+  select.value = currentDispo;
   select.removeEventListener('change', handleDispositionChange);
   select.addEventListener('change', handleDispositionChange);
 
@@ -2264,7 +2272,7 @@ function updateHistory() {
 function updateCounters() {
   const c = document.getElementById('counters');
   if (!c) return;
-  const noAnswerDispositions = ['NA', 'VM', 'DC'];
+  const noAnswerDispositions = ['NA', 'VM', 'DC', 'Disconnected'];
   let totalNoAnswer = 0;
   noAnswerDispositions.forEach(d => { if (sessionDispositions[d]) totalNoAnswer += sessionDispositions[d]; });
   const totalSession = Object.values(sessionDispositions).reduce((s, v) => s + (v || 0), 0);
@@ -2273,7 +2281,7 @@ function updateCounters() {
   c.innerHTML = `
     <div class="percentage-container">
       <div class="counter-row">
-        <span class="counter-label">No answer (NA, VM, DC):</span>
+        <span class="counter-label">No answer (NA, VM, Disconnected):</span>
         <span class="counter-value">${noAnswerPercentage}%</span>
       </div>
       <div class="counter-row">
@@ -2369,13 +2377,13 @@ function exportSummaryTXT() {
     text += 'No dispositions recorded in this session.\n';
   } else {
     for (const [k, v] of Object.entries(sessionDispositions)) text += `${k}: ${v}\n`;
-    const noAnswerDispositions = ['NA', 'VM', 'DC'];
+    const noAnswerDispositions = ['NA', 'VM', 'DC', 'Disconnected'];
     let totalNoAnswer = 0;
     noAnswerDispositions.forEach(d => { if (sessionDispositions[d]) totalNoAnswer += sessionDispositions[d]; });
     const totalSession = Object.values(sessionDispositions).reduce((s, v) => s + (v || 0), 0);
     const noAnswerPercentage = totalSession > 0 ? ((totalNoAnswer / totalSession) * 100).toFixed(1) : 0;
-    text += `\nNo answer (NA, VM, DC): ${totalNoAnswer} (${noAnswerPercentage}%)`;
-    const nonContacts = ['NA', 'VM', 'DC'];
+    text += `\nNo answer (NA, VM, Disconnected): ${totalNoAnswer} (${noAnswerPercentage}%)`;
+    const nonContacts = ['NA', 'VM', 'DC', 'Disconnected'];
     let totalContacts = 0;
     Object.keys(sessionDispositions).forEach(d => { if (!nonContacts.includes(d)) totalContacts += sessionDispositions[d]; });
     text += `
