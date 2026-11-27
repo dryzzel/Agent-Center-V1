@@ -9,6 +9,7 @@ let itemsPerPage = 50;
 let unassignedLeadsTable = null;
 let agentChart = null;
 let adminLeadsData = [];
+let leadRequestVersion = 0;
 let performanceChart = null;
 
 export function initializeAdminHub() {
@@ -286,6 +287,38 @@ export async function handleDeleteUser(userId) {
 }
 
 function initializeLeadManagement() {
+    const poolToggle = document.getElementById('lead-pool-toggle');
+    poolToggle.checked = false;
+    poolToggle.onchange = () => {
+        document.getElementById('lead-pool-status').textContent = poolToggle.checked
+            ? 'Showing excluded leads' : 'Showing regular leads';
+        loadAllLeads(1);
+    };
+
+    const helpButton = document.getElementById('lead-pool-help-btn');
+    const tooltip = document.getElementById('lead-pool-tooltip');
+    const help = helpButton.parentElement;
+    let pinned = false;
+    const showHelp = (visible) => {
+        tooltip.hidden = !visible;
+        helpButton.setAttribute('aria-expanded', String(visible));
+    };
+    help.onpointerenter = (event) => {
+        if (event.pointerType !== 'touch') showHelp(true);
+    };
+    help.onpointerleave = () => {
+        if (!pinned && document.activeElement !== helpButton) showHelp(false);
+    };
+    helpButton.onfocus = () => showHelp(true);
+    helpButton.onclick = () => {
+        pinned = !pinned;
+        showHelp(pinned);
+    };
+    helpButton.onblur = () => { pinned = false; showHelp(false); };
+    help.onkeydown = (event) => {
+        if (event.key === 'Escape') { pinned = false; showHelp(false); }
+    };
+
     const filterBtn = document.getElementById('filter-leads-btn');
     if (filterBtn) {
         filterBtn.onclick = () => loadAllLeads(1);
@@ -525,6 +558,7 @@ export async function loadFilterOptions() {
 }
 
 export async function loadAllLeads(page = 1) {
+    const requestVersion = ++leadRequestVersion;
     currentPage = page;
     const selectedDispositions = Array.from(document.querySelectorAll('.disposition-checkbox:checked')).map(cb => cb.value);
     const agentId = document.getElementById('lead-filter-agent').value;
@@ -539,6 +573,7 @@ export async function loadAllLeads(page = 1) {
     const language = document.getElementById('lead-filter-language').value;
 
     let queryString = new URLSearchParams();
+    queryString.set('pool', document.getElementById('lead-pool-toggle').checked ? 'excluded' : 'regular');
     if (selectedDispositions.length > 0) selectedDispositions.forEach(d => queryString.append('disposition', d));
     if (agentId) queryString.append('assignedTo', agentId);
     if (product) queryString.append('product', product);
@@ -553,26 +588,32 @@ export async function loadAllLeads(page = 1) {
     queryString.append('sortOrder', sortOrder);
 
     // Pagination params
-    queryString.append('page', currentPage);
-    // Pagination params
     itemsPerPage = parseInt(document.getElementById('lead-rows-per-page').value) || 50;
     queryString.append('page', currentPage);
     queryString.append('limit', itemsPerPage);
 
+    // Remove stale rows and selections immediately, including when a request
+    // fails, so bulk actions cannot target the previous pool.
+    adminLeadsData = [];
+    const list = document.getElementById('all-leads-list');
+    list.innerHTML = '';
+    list.setAttribute('aria-busy', 'true');
     showLoader('all-leads-container');
 
     try {
         const resp = await fetchWithAuth(`${CONFIG.API_BASE_URL}/admin/leads?${queryString.toString()}`);
+        if (requestVersion !== leadRequestVersion) return;
         if (!resp.ok) {
+            list.textContent = 'Unable to load leads. Please try again.';
             showToast('Error loading leads');
             return;
         }
 
         const responseData = await resp.json();
+        if (requestVersion !== leadRequestVersion) return;
         const leads = responseData.leads;
         adminLeadsData = leads; // Update global data for modals
 
-        const list = document.getElementById('all-leads-list');
         list.innerHTML = '';
 
         if (!leads || !leads.length) {
@@ -646,10 +687,15 @@ export async function loadAllLeads(page = 1) {
         });
 
     } catch (err) {
+        if (requestVersion !== leadRequestVersion) return;
+        list.textContent = 'Unable to load leads. Please try again.';
         console.error('Error loading all leads:', err);
         showToast('Connection error while loading leads.');
     } finally {
-        hideLoader('all-leads-container');
+        if (requestVersion === leadRequestVersion) {
+            list.setAttribute('aria-busy', 'false');
+            hideLoader('all-leads-container');
+        }
     }
 }
 

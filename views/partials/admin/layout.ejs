@@ -95,6 +95,23 @@
 
                 <div class="dashboard-card">
                     <h2 class="section-title"><i data-feather="filter"></i> Filters</h2>
+                    <div class="lead-pool-control">
+                        <span id="lead-pool-regular-label">Regular leads</span>
+                        <input type="checkbox" role="switch" id="lead-pool-toggle"
+                            aria-label="Show excluded leads" aria-describedby="lead-pool-tooltip" autocomplete="off">
+                        <label for="lead-pool-toggle">Excluded leads</label>
+                        <div class="lead-pool-help">
+                            <button type="button" id="lead-pool-help-btn" class="small-btn secondary"
+                                aria-label="About lead pools" aria-describedby="lead-pool-tooltip"
+                                aria-expanded="false" aria-controls="lead-pool-tooltip">
+                                <i data-feather="info" aria-hidden="true"></i>
+                            </button>
+                            <div id="lead-pool-tooltip" role="tooltip" hidden>
+                                Regular leads omit any lead ever marked Sale, Do Not Call, or Disconnected—even if its disposition later changed. Switch to Excluded leads to view them. This filter only affects Lead Management; agents’ lists remain unchanged.
+                            </div>
+                        </div>
+                        <span id="lead-pool-status" class="lead-pool-status" aria-live="polite">Showing regular leads</span>
+                    </div>
                     <div class="form-grid">
                         <div>
                             <label class="form-label">Search</label>

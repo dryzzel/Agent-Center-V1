@@ -13,6 +13,7 @@ import { SDK } from "@ringcentral/sdk";
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from "crypto";
+import { leadPoolFilter, leadUpdateWithHistory } from './lib/lead-pools.js';
 
 
 import { minify } from 'html-minifier';
@@ -586,7 +587,10 @@ app.post("/admin/upload", authAdmin, upload.single('file'), async (req, res) => 
   const results = [];
 
   fs.createReadStream(filePath)
-    .pipe(csv())
+    .pipe(csv({
+      // UTF-8 CSV exports may prefix the first header with an invisible BOM.
+      mapHeaders: ({ header, index }) => index === 0 ? header.replace(/^\uFEFF/, '') : header
+    }))
     .on('data', (data) => {
       // Ensure essential fields exist or provide defaults
       results.push({
@@ -642,16 +646,14 @@ app.post("/admin/assign", authAdmin, async (req, res) => {
     // The history array is preserved for admin audit trail.
     await db.collection("leads").updateMany(
       { _id: { $in: leadIds } },
-      {
-        $set: {
-          assignedTo: new ObjectId(userId),
-          DISPOSITION: null,
-          notes: null,
-          callback: null,
-          language: null,
-          Timestamp: new Date().toISOString()
-        }
-      }
+      leadUpdateWithHistory({
+        assignedTo: new ObjectId(userId),
+        DISPOSITION: null,
+        notes: null,
+        callback: null,
+        language: null,
+        Timestamp: new Date().toISOString()
+      })
     );
 
     res.json({ success: true, message: "Leads assigned successfully." });
@@ -715,6 +717,12 @@ app.get("/admin/filters/options", authAdmin, async (req, res) => {
 app.get("/admin/leads", authAdmin, async (req, res) => {
   const { disposition, assignedTo, product, sortBy, sortOrder, startDate, endDate, search, listName, prevCompany, customId, language } = req.query;
   const query = {};
+  try {
+    const poolFilter = leadPoolFilter(req.query.pool);
+    if (Object.keys(poolFilter).length) query.$and = [poolFilter];
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
 
   if (disposition) {
     let dispos = Array.isArray(disposition) ? disposition : [disposition];
@@ -861,16 +869,14 @@ app.post("/admin/leads/reassign", authAdmin, async (req, res) => {
     // The history array is preserved for admin audit trail.
     await db.collection("leads").updateMany(
       { _id: { $in: objectLeadIds } },
-      {
-        $set: {
-          assignedTo: objectNewUserId,
-          DISPOSITION: null,
-          notes: null,
-          callback: null,
-          language: null,
-          Timestamp: new Date().toISOString()
-        }
-      }
+      leadUpdateWithHistory({
+        assignedTo: objectNewUserId,
+        DISPOSITION: null,
+        notes: null,
+        callback: null,
+        language: null,
+        Timestamp: new Date().toISOString()
+      })
     );
 
     res.json({ success: true, message: "Leads reassigned successfully." });
@@ -906,15 +912,12 @@ app.put("/admin/leads/:id", authAdmin, async (req, res) => {
 
       await db.collection("leads").updateOne(
         { _id: new ObjectId(id) },
-        {
-          $set: updateFields,
-          $push: { history: historyEntry }
-        }
+        leadUpdateWithHistory(updateFields, historyEntry)
       );
     } else {
       await db.collection("leads").updateOne(
         { _id: new ObjectId(id) },
-        { $set: updateFields }
+        leadUpdateWithHistory(updateFields)
       );
     }
 
@@ -1128,10 +1131,7 @@ app.post("/agent/progress", authAgent, async (req, res) => {
 
     await db.collection("leads").updateOne(
       { _id: leadId },
-      {
-        $set: updateFields,
-        $push: { history: historyEntry }
-      }
+      leadUpdateWithHistory(updateFields, historyEntry)
     );
 
     res.json({ success: true, message: "Progreso y lead guardados correctamente" });

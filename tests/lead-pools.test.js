@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+import express from 'express';
+import { MongoClient, ObjectId } from 'mongodb';
+import { leadPoolFilter, leadUpdateWithHistory } from '../lib/lead-pools.js';
+
+test('pool parameter defaults and validation', () => {
+  assert.deepEqual(leadPoolFilter(), {});
+  assert.deepEqual(leadPoolFilter('all'), {});
+  for (const invalid of ['', 'unknown', ['regular'], { value: 'regular' }]) {
+    assert.throws(() => leadPoolFilter(invalid), /Invalid pool/);
+  }
+});
+
+// Run only against an explicitly supplied, disposable local MongoDB instance.
+// No application .env is loaded and the production server is never started.
+const uri = process.env.LEAD_POOLS_TEST_MONGO_URI;
+let client, db, server, base;
+const agentId = new ObjectId();
+const integration = (name, fn) => test(name, { skip: !uri }, fn);
+
+before(async () => {
+  if (!uri) return;
+  assert.match(uri, /^mongodb:\/\/(127\.0\.0\.1|localhost):\d+\//);
+  client = await new MongoClient(uri).connect();
+  db = client.db(`lead_pool_test_${new ObjectId()}`);
+  await db.collection('users').insertOne({ _id: agentId, username: 'Test agent', progress: { currentIndex: 2 } });
+  const app = express();
+  app.use(express.json());
+  const auth = (req, res, next) => { req.user = { id: agentId.toString() }; next(); };
+  const source = await readFile(new URL('../server.js', import.meta.url), 'utf8');
+  // Register the real route bodies without executing startup, remote services,
+  // credentials, migrations or unrelated application endpoints.
+  for (const [method, route] of [
+    ['get', '/admin/leads'], ['post', '/admin/assign'],
+    ['post', '/admin/leads/reassign'], ['put', '/admin/leads/:id'],
+    ['post', '/agent/progress'], ['get', '/agent/data']
+  ]) {
+    const start = source.indexOf(`app.${method}("${route}",`);
+    assert.notEqual(start, -1, `Missing route ${route}`);
+    const tail = source.slice(start);
+    const next = tail.slice(1).search(/^app\.(get|post|put|delete|use)\(/m);
+    const routeSource = next < 0 ? tail : tail.slice(0, next + 1);
+    vm.runInNewContext(routeSource, {
+      app, db, ObjectId, authAdmin: auth, authAgent: auth,
+      leadPoolFilter, leadUpdateWithHistory,
+      console: { log() {}, error: console.error }
+    });
+  }
+  server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) await new Promise(resolve => server.close(resolve));
+  if (db) await db.dropDatabase();
+  if (client) await client.close();
+});
+
+async function request(route, body, method = 'POST') {
+  const response = await fetch(base + route, body === undefined ? {} : {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  return response.json();
+}
+
+integration('current, historical and legacy dispositions partition leads; filters and pagination compose', async () => {
+  const leads = db.collection('leads');
+  await leads.deleteMany({});
+  const dispositions = ['Sale', 'Do Not Call', 'Disconnected', 'DNC', 'DC'];
+  const fixtures = dispositions.flatMap((disposition, i) => [
+    { Name: `Current ${disposition}`, DISPOSITION: disposition, Timestamp: `2026-11-${10 + i}T00:00:00.000Z` },
+    { Name: `Historic ${disposition}`, DISPOSITION: 'Callback', history: [{ disposition }], Timestamp: `2026-11-${20 + i}T00:00:00.000Z` }
+  ]);
+  fixtures.push({ Name: 'No history' }, { Name: 'Empty history', history: [] },
+    { Name: 'Null history', DISPOSITION: null, history: null },
+    { Name: 'Regular', DISPOSITION: 'Callback', history: [{ disposition: 'No Answer' }] });
+  await leads.insertMany(fixtures.map(row => ({ ...row, assignedTo: agentId, listName: 'Fixture', language: 'English' })));
+  assert.equal((await request('/admin/leads')).total, 14);
+  assert.equal((await request('/admin/leads?pool=all')).total, 14);
+  const regular = await request('/admin/leads?pool=regular');
+  const excluded = await request('/admin/leads?pool=excluded');
+  assert.equal(regular.total, 4);
+  assert.equal(excluded.total, 10);
+  assert.equal(new Set([...regular.leads, ...excluded.leads].map(row => row._id)).size, 14);
+  const filtered = await request(`/admin/leads?pool=excluded&search=Historic&disposition=Callback&assignedTo=${agentId}&listName=Fixture&language=English&startDate=2026-11-20&endDate=2026-11-24&limit=2&page=2&sortBy=date&sortOrder=asc`);
+  assert.equal(filtered.total, 5);
+  assert.equal(filtered.totalPages, 3);
+  assert.equal(filtered.page, 2);
+  assert.deepEqual(filtered.leads.map(row => row.Name), ['Historic Disconnected', 'Historic DNC']);
+  assert.equal((await request('/admin/leads?pool=regular&disposition=Sale')).total, 0);
+  assert.equal((await fetch(base + '/admin/leads?pool=invalid')).status, 400);
+  assert.equal((await fetch(base + '/admin/leads?pool=regular&pool=excluded')).status, 400);
+});
+
+integration('admin edits, assignment, reassignment and agent progress preserve excluded membership', async () => {
+  const leads = db.collection('leads');
+  await leads.deleteMany({});
+  for (const disposition of ['Sale', 'Do Not Call', 'Disconnected', 'DNC', 'DC']) {
+    for (const operation of ['edit', 'assign', 'reassign', 'progress']) {
+      const { insertedId } = await leads.insertOne({ DISPOSITION: disposition, assignedTo: agentId, Timestamp: '2026-11-01T00:00:00.000Z' });
+      const id = insertedId.toString();
+      if (operation === 'edit') {
+        await request(`/admin/leads/${id}`, { DISPOSITION: 'Callback', Name: '$literal name', history: [] }, 'PUT');
+      } else if (operation === 'assign') {
+        await request('/admin/assign', { userId: agentId.toString(), leadsToAssign: [id] });
+      } else if (operation === 'reassign') {
+        await request('/admin/leads/reassign', { newUserId: 'unassigned', leadIds: [id] });
+      } else {
+        await request('/agent/progress', { currentIndex: 3, originalIndex: id, updatedRow: { DISPOSITION: 'Callback', notes: '$literal note' } });
+      }
+      let row = await leads.findOne({ _id: insertedId });
+      assert.ok(row.history.some(entry => entry.disposition === disposition));
+      assert.equal(row.history[0].timestamp, '2026-11-01T00:00:00.000Z');
+      assert.equal(row.DISPOSITION, ['assign', 'reassign'].includes(operation) ? null : 'Callback');
+      if (operation === 'edit') assert.equal(row.Name, '$literal name');
+      if (operation === 'progress') assert.equal(row.notes, '$literal note');
+      const count = row.history.length;
+      await request(`/admin/leads/${id}`, { DISPOSITION: '', history: [] }, 'PUT');
+      row = await leads.findOne({ _id: insertedId });
+      assert.equal(row.history.length, count);
+      assert.equal(await leads.countDocuments({ _id: insertedId, ...leadPoolFilter('excluded') }), 1);
+    }
+  }
+  // Ordinary leads with absent fields remain regular through an edit/reset.
+  const { insertedId } = await leads.insertOne({ Name: 'New' });
+  await request(`/admin/leads/${insertedId}`, { Name: 'Edited' }, 'PUT');
+  assert.equal(await leads.countDocuments({ _id: insertedId, ...leadPoolFilter('regular') }), 1);
+  await request(`/admin/leads/${insertedId}`, { DISPOSITION: 'Sale' }, 'PUT');
+  await request(`/admin/leads/${insertedId}`, { DISPOSITION: 'Callback' }, 'PUT');
+  assert.equal(await leads.countDocuments({ _id: insertedId, ...leadPoolFilter('excluded') }), 1);
+});
+
+integration('history is not duplicated; pool reads leave agent data, order and progress unchanged', async () => {
+  const leads = db.collection('leads');
+  await leads.deleteMany({});
+  await leads.insertMany([
+    { Name: 'First', assignedTo: agentId, DISPOSITION: 'Sale', history: [{ disposition: 'Sale' }] },
+    { Name: 'Second', assignedTo: agentId, DISPOSITION: null },
+    { Name: 'Third', assignedTo: agentId, DISPOSITION: 'Callback', history: [{ disposition: 'DNC' }] }
+  ]);
+  const beforeData = await request('/agent/data');
+  await request('/admin/leads?pool=regular');
+  await request('/admin/leads?pool=excluded');
+  assert.deepEqual(await request('/agent/data'), beforeData);
+  assert.equal(beforeData.data.length, 3);
+  const first = await leads.findOne({ Name: 'First' });
+  await request('/admin/leads/reassign', { newUserId: agentId.toString(), leadIds: [first._id.toString()] });
+  assert.equal((await leads.findOne({ _id: first._id })).history.length, 1);
+});

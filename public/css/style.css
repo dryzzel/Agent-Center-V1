@@ -47,6 +47,75 @@
   --transition-smooth: 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
+.lead-pool-control {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  color: var(--text);
+}
+
+#lead-pool-toggle {
+  appearance: none;
+  width: 48px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 2px solid var(--subtext);
+  border-radius: 20px;
+  background: var(--bg);
+  cursor: pointer;
+  position: relative;
+}
+
+#lead-pool-toggle::before {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  top: 3px;
+  left: 3px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+#lead-pool-toggle:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+#lead-pool-toggle:checked::before { transform: translateX(20px); }
+.lead-pool-control label { cursor: pointer; }
+.lead-pool-status { color: var(--subtext); font-size: 0.875rem; }
+.lead-pool-help { position: relative; }
+#lead-pool-help-btn { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 8px; }
+#lead-pool-help-btn svg { width: 18px; height: 18px; }
+#lead-pool-toggle:focus-visible, #lead-pool-help-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+#lead-pool-tooltip {
+  position: absolute;
+  z-index: 30;
+  top: 100%;
+  right: 0;
+  width: min(320px, 70vw);
+  padding: 14px;
+  border: 1px solid var(--subtext);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  box-shadow: var(--shadow-lg);
+}
+
+@media (max-width: 600px) {
+  .lead-pool-help { position: static; }
+}
+
 .light-mode {
   --bg: #f8fafc;
   --card: #ffffff;
