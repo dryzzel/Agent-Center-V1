@@ -1,11 +1,19 @@
-<div id="leadHistoryModal" class="modal-overlay" style="display: none;">
-    <div class="modal-content">
-        <h2 class="section-title"><i data-feather="clock"></i> Lead History</h2>
-        <div id="leadHistoryList" style="max-height: 400px; overflow-y: auto; margin-bottom: 20px;">
-            <!-- History items will be injected here -->
-        </div>
-        <div class="modal-actions">
-            <button id="closeHistoryModalBtn" class="login-btn secondary-btn"><i data-feather="x"></i> Close</button>
-        </div>
-    </div>
-</div>
+<dialog id="leadHistoryModal" aria-labelledby="contact-history-title">
+    <header>
+        <h2 id="contact-history-title">Lead history</h2>
+        <form method="dialog"><button class="small-btn secondary" autofocus>Close</button></form>
+    </header>
+    <section>
+        <h3>Previous dispositions</h3>
+        <div id="contact-dispositions" aria-live="polite"></div>
+        <details id="contact-details" hidden>
+            <summary>Detailed history</summary>
+            <ol id="contact-events"></ol>
+        </details>
+    </section>
+    <section>
+        <h3>CRM appointments</h3>
+        <div id="contact-appointments" aria-live="polite"></div>
+        <button id="retry-contact-appointments" type="button" class="small-btn secondary" hidden>Retry CRM lookup</button>
+    </section>
+</dialog>

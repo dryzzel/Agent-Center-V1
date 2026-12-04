@@ -1,3 +1,4 @@
+import { openContactHistory } from './contact-history.js';
 import { CONFIG } from './config.js';
 import { state } from './state.js';
 import { showToast, escapeHtml, phoneTelHref, showScreen } from './utils.js';
@@ -27,7 +28,7 @@ export function initializeApp() {
     document.getElementById('viewHistoryBtn').addEventListener('click', () => {
         const currentLead = state.isFilterActive ? state.filteredData[state.currentIndex] : state.data[state.currentIndex];
         if (currentLead && currentLead._id) {
-            showHistory(currentLead._id);
+            openContactHistory('agent', currentLead._id, currentLead.Name);
         } else {
             showToast('No lead selected');
         }
@@ -71,11 +72,6 @@ export function initializeApp() {
 
     const copyFormBtn = document.getElementById('copyFormBtn');
     if (copyFormBtn) copyFormBtn.addEventListener('click', copyFormToClipboard);
-
-    const closeHistoryModalBtn = document.getElementById('closeHistoryModalBtn');
-    if (closeHistoryModalBtn) closeHistoryModalBtn.onclick = () => {
-        document.getElementById('leadHistoryModal').style.display = 'none';
-    };
 
     // Session History Modal Listeners
     const openSessionHistoryBtn = document.getElementById('openSessionHistoryBtn');
@@ -403,6 +399,8 @@ function performSearch(searchTerm) {
 function showRow(index) {
     const container = document.getElementById('dataContainer');
     const currentData = state.isFilterActive ? state.filteredData : state.data;
+    const historyDialog = document.getElementById('leadHistoryModal');
+    if (historyDialog.open && historyDialog.dataset.leadId !== currentData?.[index]?._id) historyDialog.close();
     if (!currentData || !currentData[index]) {
         container.style.display = 'none';
         return;
@@ -781,28 +779,6 @@ async function exportCallbacks() {
         } else {
             showToast("XLSX library not loaded", "error");
         }
-    } catch (err) { showToast('Connection error'); }
-}
-
-async function showHistory(leadId) {
-    try {
-        const resp = await fetchWithAuth(`${CONFIG.API_BASE_URL}/agent/leads/${leadId}/history`);
-        if (!resp.ok) { showToast('Error fetching history'); return; }
-        const history = await resp.json();
-        const list = document.getElementById('leadHistoryList');
-        if (!history.length) {
-            list.innerHTML = '<p style="text-align:center;color:var(--subtext);">No history available</p>';
-        } else {
-            list.innerHTML = history.map(h => `
-          <div class="history-entry">
-            <strong>${escapeHtml(h.action)}</strong>
-            <div style="font-size:0.9em;margin-top:4px;">Disposition: ${escapeHtml(h.disposition || 'N/A')}</div>
-            ${h.note ? `<div style="font-size:0.9em;margin-top:4px;color:var(--text);">${escapeHtml(h.note)}</div>` : ''}
-            <small style="display:block;margin-top:8px;">${new Date(h.timestamp).toLocaleString()}</small>
-          </div>`).join('');
-        }
-        document.getElementById('leadHistoryModal').style.display = 'flex';
-        if (window.feather) feather.replace();
     } catch (err) { showToast('Connection error'); }
 }
 

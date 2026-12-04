@@ -622,6 +622,34 @@ a:hover {
   box-shadow: 0 4px 12px rgba(41, 98, 255, 0.2);
 }
 
+#controls { flex-wrap: wrap; }
+#controls #viewHistoryBtn { width: auto; gap: .45rem; padding: 0 .9rem; border-radius: 2rem; }
+#leadHistoryModal {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: 80vh;
+  overflow: auto;
+  margin: auto;
+  padding: 1.25rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+#leadHistoryModal::backdrop { background: rgba(0, 0, 0, .65); }
+#leadHistoryModal header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+#leadHistoryModal section { margin-top: 1rem; }
+#leadHistoryModal h3, #leadHistoryModal h4 { margin-bottom: .45rem; }
+#leadHistoryModal details { margin-top: .75rem; }
+#leadHistoryModal summary { cursor: pointer; }
+#leadHistoryModal ol { padding-left: 1.5rem; }
+#leadHistoryModal li { padding: .35rem 0; }
+#leadHistoryModal article { padding: .7rem 0; border-top: 1px solid var(--border); }
+#leadHistoryModal dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem 1rem; }
+#leadHistoryModal dt { color: var(--subtext); }
+#leadHistoryModal dd { margin: 0; }
+#leadHistoryModal [hidden] { display: none; }
+
 /* Inputs & Selects */
 select,
 input[type="text"],

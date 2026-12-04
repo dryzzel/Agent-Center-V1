@@ -1,3 +1,4 @@
+import { registerContactHistory } from './lib/contact-history.js';
 import express from "express";
 import cors from "cors";
 import jwt from "jsonwebtoken";
@@ -1203,25 +1204,7 @@ app.get("/agent/leads/by-disposition", authAgent, async (req, res) => {
   }
 });
 
-// Obtiene el historial de cambios de un lead específico.
-app.get("/agent/leads/:id/history", authAgent, async (req, res) => {
-  const { id } = req.params;
-  try {
-    if (!ObjectId.isValid(id)) return res.status(400).json({ error: "Invalid ID" });
-
-    const lead = await db.collection("leads").findOne(
-      { _id: new ObjectId(id) },
-      { projection: { history: 1 } }
-    );
-
-    if (!lead) return res.status(404).json({ error: "Lead not found" });
-
-    res.json(lead.history || []);
-  } catch (err) {
-    console.error("Error fetching lead history:", err);
-    res.status(500).json({ error: "Error fetching history" });
-  }
-});
+registerContactHistory(app, () => db.collection('leads'), authAgent, authAdmin);
 
 // ==========================================
 // MANUAL CALLS (Off-List Dialer)

@@ -1,3 +1,4 @@
+import { openContactHistory } from './contact-history.js';
 import { CONFIG } from './config.js';
 import { state } from './state.js';
 import { showToast, showLoader, hideLoader, escapeHtml } from './utils.js';
@@ -287,6 +288,12 @@ export async function handleDeleteUser(userId) {
 }
 
 function initializeLeadManagement() {
+    document.getElementById('all-leads-list').addEventListener('click', event => {
+        const button = event.target.closest('[data-contact-history]');
+        if (!button) return;
+        const lead = adminLeadsData.find(row => row._id === button.dataset.contactHistory);
+        if (lead) openContactHistory('admin', lead._id, lead.Name);
+    });
     const poolToggle = document.getElementById('lead-pool-toggle');
     poolToggle.checked = false;
     poolToggle.onchange = () => {
@@ -662,6 +669,7 @@ export async function loadAllLeads(page = 1) {
                          <button class="small-btn" style="padding: 4px 8px; font-size: 0.75rem; color: var(--success); border-color: var(--success);" onclick="markAsSale('${lead._id}')" title="Mark as Sale">
                            <i data-feather="dollar-sign" style="width: 12px; height: 12px;"></i>
                          </button>
+                         <button type="button" class="small-btn secondary" data-contact-history="${escapeHtml(lead._id)}">Lead history</button>
                          <button class="small-btn secondary" style="padding: 4px 8px; font-size: 0.75rem;" onclick="openAdminEditLeadModal('${lead._id}')" title="Edit Lead">
                            <i data-feather="edit-2" style="width: 12px; height: 12px;"></i>
                          </button>
