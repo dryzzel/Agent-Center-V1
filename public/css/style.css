@@ -81,6 +81,15 @@
   .mapping-labels { display: none; }
 }
 
+.lead-assignment {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.lead-assignment > * { min-width: 0; }
+.lead-assignment .login-btn { margin: 0; }
+.lead-assignment .login-btn:disabled { opacity: .55; cursor: not-allowed; }
+#lead-selection-summary { margin: 10px 0 16px; font-size: .9rem; color: var(--subtext); }
+
 .lead-pool-control {
   position: relative;
   display: flex;

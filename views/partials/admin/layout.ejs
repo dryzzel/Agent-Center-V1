@@ -211,16 +211,27 @@
                     </div>
 
                     <div id="all-leads-container" style="margin-top:20px;">
-                        <div class="form-grid"
-                            style="margin-top:10px; border-top: 1px solid var(--border); padding-top: 10px;">
+                        <div class="form-grid lead-assignment">
                             <div>
-                                <label class="form-label">Reassign Selected to</label>
+                                <label class="form-label" for="lead-selection-mode">Leads to assign</label>
+                                <select id="lead-selection-mode" class="form-input" aria-describedby="lead-selection-summary">
+                                    <option value="checked">Checked rows</option>
+                                    <option value="first">First N matches</option>
+                                    <option value="all">All matches</option>
+                                </select>
+                            </div>
+                            <div id="lead-quantity-field" hidden>
+                                <label class="form-label" for="lead-quantity">Number of leads</label>
+                                <input id="lead-quantity" class="form-input" type="number" min="1" step="1"
+                                    inputmode="numeric" placeholder="e.g. 1000" aria-describedby="lead-selection-summary">
+                            </div>
+                            <div>
+                                <label class="form-label" for="reassign-lead-agent">Assign to</label>
                                 <select id="reassign-lead-agent" class="form-input"></select>
                             </div>
-                            <button id="reassign-selected-leads-btn" class="login-btn secondary-btn"
-                                style="margin-bottom: 0;" onclick="reassignSelectedLeads()"><i
-                                    data-feather="shuffle"></i> Reassign</button>
+                            <button id="reassign-selected-leads-btn" type="button" class="login-btn" disabled>Assign</button>
                         </div>
+                        <p id="lead-selection-summary" role="status"></p>
                         <div id="all-leads-list" style="margin-top:10px;">
                             <p style="text-align: center; color: var(--subtext);">Filter to display leads</p>
                         </div>

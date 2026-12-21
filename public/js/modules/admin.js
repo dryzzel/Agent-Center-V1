@@ -1,3 +1,4 @@
+import { initializeLeadAssignment } from './lead-assignment.js';
 import { openContactHistory } from './contact-history.js';
 import { initializeLeadUpload } from './lead-upload.js';
 import { CONFIG } from './config.js';
@@ -12,6 +13,7 @@ let unassignedLeadsTable = null;
 let agentChart = null;
 let adminLeadsData = [];
 let leadRequestVersion = 0;
+let leadAssignment;
 let performanceChart = null;
 
 export function initializeAdminHub() {
@@ -331,7 +333,10 @@ function initializeLeadManagement() {
     if (filterBtn) {
         filterBtn.onclick = () => loadAllLeads(1);
     }
-    document.getElementById('reassign-selected-leads-btn').addEventListener('click', reassignSelectedLeads);
+    leadAssignment = initializeLeadAssignment(readLeadFilters, () => {
+        loadAllLeads(1);
+        loadUsersSummary();
+    });
 
     document.getElementById('deduplicate-leads-btn').addEventListener('click', () => {
         document.getElementById('deleteOptionsModal').style.display = 'flex';
@@ -414,6 +419,9 @@ export async function loadFilterOptions() {
         const agentFilterSelect = document.getElementById('lead-filter-agent');
         const reassignAgentSelect = document.getElementById('reassign-lead-agent');
 
+        const selections = [productSelect, companySelect, customIdSelect, filterListSelect, agentFilterSelect, reassignAgentSelect]
+            .map(select => [select, select.value]);
+        const checked = new Set(Array.from(document.querySelectorAll('.disposition-checkbox:checked'), box => box.value));
         const clearOptions = (select) => { while (select.options.length > 1) { select.remove(1); } };
         clearOptions(productSelect);
         clearOptions(companySelect);
@@ -421,7 +429,7 @@ export async function loadFilterOptions() {
         clearOptions(filterListSelect);
         clearOptions(agentFilterSelect);
         agentFilterSelect.insertAdjacentHTML('beforeend', '<option value="unassigned">Unassigned</option>');
-        reassignAgentSelect.innerHTML = `<option value="unassigned">Unassign (Back to Pool)</option>`;
+        reassignAgentSelect.innerHTML = `<option value="">Choose an agent</option><option value="unassigned">Unassign (Back to Pool)</option>`;
 
         // Ensure Rows Per Page has a default listener if not already set
         const rowsPerPageSelect = document.getElementById('lead-rows-per-page');
@@ -545,6 +553,12 @@ export async function loadFilterOptions() {
         <label for="dispo-${d}">${d}</label>
       </div>`).join('');
 
+        for (const [select, value] of selections) {
+            if (Array.from(select.options).some(option => option.value === value)) select.value = value;
+        }
+        dropdownContent.querySelectorAll('input').forEach(box => { box.checked = checked.has(box.value); });
+        dropdownContent.dispatchEvent(new Event('change'));
+
         // Populate Language Filter
         const languageSelect = document.getElementById('lead-filter-language');
         if (languageSelect) {
@@ -560,14 +574,13 @@ export async function loadFilterOptions() {
             }
             languageSelect.value = currentLanguage; // Restore selection
         }
+        leadAssignment?.update();
     } catch (err) {
         console.error('Error fetching filter options:', err);
     }
 }
 
-export async function loadAllLeads(page = 1) {
-    const requestVersion = ++leadRequestVersion;
-    currentPage = page;
+function readLeadFilters() {
     const selectedDispositions = Array.from(document.querySelectorAll('.disposition-checkbox:checked')).map(cb => cb.value);
     const agentId = document.getElementById('lead-filter-agent').value;
     const product = document.getElementById('lead-filter-product').value;
@@ -595,6 +608,14 @@ export async function loadAllLeads(page = 1) {
     queryString.append('sortBy', 'date');
     queryString.append('sortOrder', sortOrder);
 
+    return queryString;
+}
+
+export async function loadAllLeads(page = 1) {
+    const requestVersion = ++leadRequestVersion;
+    currentPage = page;
+    const queryString = readLeadFilters();
+    const applied = queryString.toString();
     // Pagination params
     itemsPerPage = parseInt(document.getElementById('lead-rows-per-page').value) || 50;
     queryString.append('page', currentPage);
@@ -605,6 +626,7 @@ export async function loadAllLeads(page = 1) {
     adminLeadsData = [];
     const list = document.getElementById('all-leads-list');
     list.innerHTML = '';
+    leadAssignment.setResults('', 0);
     list.setAttribute('aria-busy', 'true');
     showLoader('all-leads-container');
 
@@ -636,7 +658,7 @@ export async function loadAllLeads(page = 1) {
         <table id="all-leads-table" style="width:100%; border-collapse: collapse;">
             <thead>
                 <tr style="background:var(--card); text-align:left; border-bottom: 2px solid var(--border);">
-                    <th style="padding:10px;"><input type="checkbox" id="select-all-filtered-leads"></th>
+                    <th style="padding:10px;"><input type="checkbox" id="select-all-filtered-leads" aria-label="Select all rows on this page" title="Select this page"></th>
                     <th style="padding:10px;">List</th>
                     <th style="padding:10px;">Name</th>
                     <th style="padding:10px;">Phone</th>
@@ -685,6 +707,7 @@ export async function loadAllLeads(page = 1) {
         tableHtml += `<div id="pagination-container" style="display:flex; justify-content:center; align-items:center; margin-top:20px; gap:15px;"></div>`;
 
         list.innerHTML = tableHtml;
+        leadAssignment.setResults(applied, responseData.total);
 
         // Render Pagination Controls
         renderPagination(responseData.total, responseData.page, responseData.totalPages);
@@ -815,33 +838,6 @@ async function saveLeadChanges() {
         }
     } catch (err) {
         showToast('Connection error');
-    }
-}
-
-export async function reassignSelectedLeads() {
-    const newUserId = document.getElementById('reassign-lead-agent').value;
-    const selectedLeads = Array.from(document.querySelectorAll('.filtered-lead-checkbox:checked')).map(cb => cb.value);
-    if (!newUserId) { showToast('Please select an agent to reassign the leads to.'); return; }
-    if (!selectedLeads.length) { showToast('Please select at least one lead to reassign.'); return; }
-
-    const action = newUserId === 'unassigned' ? 'unassign' : 'reassign';
-    if (!confirm(`You are about to ${action} ${selectedLeads.length} leads. Are you sure?`)) return;
-
-    try {
-        const resp = await fetchWithAuth(`${CONFIG.API_BASE_URL}/admin/leads/reassign`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ leadIds: selectedLeads, newUserId })
-        });
-        const result = await resp.json();
-        if (resp.ok && result.success) {
-            showToast(result.message);
-            loadAllLeads(); loadUsersSummary();
-        } else {
-            showToast(`Error: ${result.error || 'Could not reassign leads.'}`);
-        }
-    } catch (err) {
-        showToast('Connection error while reassigning leads.');
     }
 }
 
@@ -1111,7 +1107,6 @@ async function getAgentStats() {
 // Expose globals for inline HTML handlers
 window.showAdminView = showAdminView;
 window.markAsSale = markAsSale;
-window.reassignSelectedLeads = reassignSelectedLeads;
 window.deleteSelectedLeads = deleteSelectedLeads;
 window.handleDeduplicateLeads = handleDeduplicateLeads;
 window.confirmDeleteDuplicates = confirmDeleteDuplicates;

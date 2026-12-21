@@ -13,7 +13,8 @@ import { SDK } from "@ringcentral/sdk";
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from "crypto";
-import { CALLBACK_LIST, duplicateCandidates, leadPoolFilter, leadUpdateWithHistory } from './lib/lead-pools.js';
+import { leadSelection, assignmentUpdate } from './lib/lead-selection.js';
+import { CALLBACK_LIST, duplicateCandidates, leadUpdateWithHistory } from './lib/lead-pools.js';
 
 
 import { minify } from 'html-minifier';
@@ -114,7 +115,7 @@ async function connectDB() {
     // Create Indexes for Optimization
     // These indexes help with sorting by date, filtering by agent, and searching/filtering
     try {
-      await db.collection("leads").createIndex({ Timestamp: -1 });
+      await db.collection("leads").createIndex({ Timestamp: -1, _id: -1 });
       await db.collection("leads").createIndex({ assignedTo: 1 });
       await db.collection("leads").createIndex({ DISPOSITION: 1 });
       await db.collection("leads").createIndex({ listName: 1 });
@@ -601,14 +602,7 @@ app.post("/admin/assign", authAdmin, async (req, res) => {
     // The history array is preserved for admin audit trail.
     await db.collection("leads").updateMany(
       { _id: { $in: leadIds } },
-      leadUpdateWithHistory({
-        assignedTo: new ObjectId(userId),
-        DISPOSITION: null,
-        notes: null,
-        callback: null,
-        language: null,
-        Timestamp: new Date().toISOString()
-      })
+      assignmentUpdate(new ObjectId(userId))
     );
 
     res.json({ success: true, message: "Leads assigned successfully." });
@@ -670,72 +664,11 @@ app.get("/admin/filters/options", authAdmin, async (req, res) => {
 // Endpoint principal para obtener leads con filtros avanzados.
 // Soporta filtrado por disposición, agente, producto, fecha, búsqueda de texto y ordenamiento.
 app.get("/admin/leads", authAdmin, async (req, res) => {
-  const { disposition, assignedTo, product, sortBy, sortOrder, startDate, endDate, search, listName, prevCompany, customId, language } = req.query;
-  const query = {};
+  let query, sortOptions;
   try {
-    const poolFilter = leadPoolFilter(req.query.pool);
-    if (Object.keys(poolFilter).length) query.$and = [poolFilter];
+    ({ query, sortOptions } = leadSelection(req.query));
   } catch (err) {
     return res.status(400).json({ error: err.message });
-  }
-
-  if (disposition) {
-    let dispos = Array.isArray(disposition) ? disposition : [disposition];
-    // Map 'N/A' to null to find leads without disposition
-    dispos = dispos.map(d => d === 'N/A' ? null : d);
-    query.DISPOSITION = { $in: dispos };
-  }
-
-  console.log("DEBUG /admin/leads params:", { page: req.query.page, limit: req.query.limit, filters: req.query });
-  if (assignedTo) {
-    if (assignedTo === 'unassigned') {
-      query.assignedTo = null;
-    } else if (ObjectId.isValid(assignedTo)) {
-      query.assignedTo = new ObjectId(assignedTo);
-    } else {
-      return res.json([]);
-    }
-  }
-  if (product) query.Product = product;
-  if (listName) query.listName = listName;
-  // Use $expr to safely query "Prev. Company"
-  if (prevCompany) {
-    query.$expr = {
-      $eq: [{ $getField: { field: "Prev. Company", input: "$$ROOT" } }, prevCompany]
-    };
-  }
-  if (customId) query.customId = customId;
-  if (language) query.language = language;
-
-  // Date Range Filter
-  if (startDate || endDate) {
-    query.Timestamp = {};
-    if (startDate) {
-      const start = new Date(startDate);
-      query.Timestamp.$gte = start.toISOString();
-    }
-    if (endDate) {
-      const end = new Date(endDate);
-      end.setUTCHours(23, 59, 59, 999);
-      query.Timestamp.$lte = end.toISOString();
-    }
-  }
-
-  // Search Filter (Name or Phone)
-  if (search) {
-    const searchRegex = { $regex: search, $options: 'i' };
-    query.$or = [
-      { Name: searchRegex },
-      { Phone: searchRegex }
-    ];
-  }
-
-  const sortOptions = {};
-  if (sortBy === 'date') {
-    sortOptions['Timestamp'] = sortOrder === 'asc' ? 1 : -1;
-  } else {
-    // Default sort: newest first
-    sortOptions['Timestamp'] = -1;
   }
   // Pagination defaults
   const pageNum = parseInt(req.query.page) || 1;
@@ -800,6 +733,56 @@ app.get("/admin/leads", authAdmin, async (req, res) => {
   }
 });
 
+// Select across pages on the server. Never accept a database query from the client.
+app.post("/admin/leads/reassign-filtered", authAdmin, async (req, res) => {
+  const { newUserId, quantity, expectedTotal } = req.body || {};
+  if (!['regular', 'excluded'].includes(req.query.pool) ||
+      !Number.isSafeInteger(expectedTotal) || expectedTotal < 1 ||
+      !Number.isSafeInteger(quantity) || quantity < 1 || quantity > expectedTotal) {
+    return res.status(400).json({ error: 'Select a pool and a valid number of matching leads.' });
+  }
+  let query, sortOptions;
+  try {
+    ({ query, sortOptions } = leadSelection(req.query));
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+
+  try {
+    let destination = null;
+    if (newUserId !== 'unassigned') {
+      if (typeof newUserId !== 'string' || !ObjectId.isValid(newUserId)) {
+        return res.status(400).json({ error: 'Choose an agent.' });
+      }
+      destination = new ObjectId(newUserId);
+      if (!await db.collection('users').findOne({ _id: destination, role: 'agent' }, { projection: { _id: 1 } })) {
+        return res.status(400).json({ error: 'That agent is unavailable. Refresh the agent list.' });
+      }
+    }
+    const leads = db.collection('leads');
+    const stale = () => res.status(409).json({ error: 'The matching leads changed. Review the refreshed results and try again.' });
+    if (await leads.countDocuments(query) !== expectedTotal) return stale();
+
+    // Freeze IDs before changing timestamps or ownership, which can change the results.
+    const cursor = leads.find(query, { projection: { _id: 1 } });
+    if (quantity < expectedTotal) cursor.sort(sortOptions).allowDiskUse(true);
+    const ids = await cursor.limit(quantity).map(row => row._id).toArray();
+    if (ids.length !== quantity) return stale();
+
+    let updated = 0;
+    const update = assignmentUpdate(destination);
+    for (let offset = 0; offset < ids.length; offset += 1000) {
+      // Recheck filters to skip leads that no longer belong to this selection.
+      const result = await leads.updateMany({ ...query, _id: { $in: ids.slice(offset, offset + 1000) } }, update);
+      updated += result.matchedCount;
+    }
+    res.json({ success: true, updated, skipped: quantity - updated });
+  } catch (err) {
+    console.error('Error assigning filtered leads:', err);
+    res.status(500).json({ error: 'Assignment could not finish. Check current assignments before retrying.' });
+  }
+});
+
 // Reasigna un conjunto de leads a un nuevo agente.
 // Útil para redistribuir carga de trabajo o mover leads de agentes inactivos.
 app.post("/admin/leads/reassign", authAdmin, async (req, res) => {
@@ -824,14 +807,7 @@ app.post("/admin/leads/reassign", authAdmin, async (req, res) => {
     // The history array is preserved for admin audit trail.
     await db.collection("leads").updateMany(
       { _id: { $in: objectLeadIds } },
-      leadUpdateWithHistory({
-        assignedTo: objectNewUserId,
-        DISPOSITION: null,
-        notes: null,
-        callback: null,
-        language: null,
-        Timestamp: new Date().toISOString()
-      })
+      assignmentUpdate(objectNewUserId)
     );
 
     res.json({ success: true, message: "Leads reassigned successfully." });

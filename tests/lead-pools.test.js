@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import bcrypt from 'bcryptjs';
 import express from 'express';
 import { MongoClient, ObjectId } from 'mongodb';
+import { leadSelection, assignmentUpdate } from '../lib/lead-selection.js';
 import { CALLBACK_LIST, duplicateCandidates, leadPoolFilter, leadUpdateWithHistory } from '../lib/lead-pools.js';
 
 test('pool parameter defaults and validation', () => {
@@ -27,7 +28,7 @@ before(async () => {
   assert.match(uri, /^mongodb:\/\/(127\.0\.0\.1|localhost):\d+\//);
   client = await new MongoClient(uri).connect();
   db = client.db(`lead_pool_test_${new ObjectId()}`);
-  await db.collection('users').insertOne({ _id: agentId, username: 'Test agent', progress: { currentIndex: 2 } });
+  await db.collection('users').insertOne({ _id: agentId, username: 'Test agent', role: 'agent', progress: { currentIndex: 2 } });
   const app = express();
   app.use(express.json());
   const auth = (req, res, next) => { req.user = { id: agentId.toString() }; next(); };
@@ -38,7 +39,7 @@ before(async () => {
     ['get', '/admin/leads'], ['post', '/admin/assign'],
     ['get', '/admin/filters/options'], ['post', '/admin/leads/deduplicate/preview'],
     ['post', '/admin/leads/deduplicate'],
-    ['post', '/admin/leads/reassign'], ['put', '/admin/leads/:id'],
+    ['post', '/admin/leads/reassign'], ['post', '/admin/leads/reassign-filtered'], ['put', '/admin/leads/:id'],
     ['post', '/agent/progress'], ['get', '/agent/data']
   ]) {
     const start = source.indexOf(`app.${method}("${route}",`);
@@ -48,7 +49,7 @@ before(async () => {
     const routeSource = next < 0 ? tail : tail.slice(0, next + 1);
     vm.runInNewContext(routeSource, {
       app, db, ObjectId, authAdmin: auth, authAgent: auth,
-      bcrypt, CALLBACK_LIST, duplicateCandidates, leadPoolFilter, leadUpdateWithHistory,
+      bcrypt, CALLBACK_LIST, duplicateCandidates, leadSelection, assignmentUpdate, leadUpdateWithHistory,
       console: { log() {}, error: console.error }
     });
   }
@@ -98,6 +99,58 @@ integration('callback leads are independent of phone duplicate preview and delet
   assert.equal(await leads.countDocuments({ Name: 'Remove' }), 0);
   assert.equal(await leads.countDocuments(), 7);
   assert.equal((await request(route + '/preview', {})).count, 0);
+});
+
+integration('filtered assignment starts at the first match across pages and respects the pool and sort order', async () => {
+  const leads = db.collection('leads');
+  await leads.deleteMany({});
+  const template = {
+    Name: 'Batch', Phone: '555', listName: 'callback', customId: 'A', assignedTo: null,
+    Timestamp: '2026-12-01T00:00:00.000Z', DISPOSITION: 'Callback', history: [{ disposition: 'NA' }],
+    language: 'English', 'Prev. Company': 'Example', Product: 'Roof', notes: 'note', Comments: 'preserve'
+  };
+  const rows = Array.from({ length: 1003 }, (_, i) => ({ ...template, Name: 'Batch ' + i }));
+  await leads.insertMany([...rows, ...[
+    { history: [{ disposition: 'Sale' }] }, { customId: 'B' }, { listName: 'Other' },
+    { assignedTo: new ObjectId() }, { Name: 'Outside' }, { language: 'Other' }, { Product: 'Other' },
+    { Timestamp: '2026-12-02T00:00:00.000Z' }, { DISPOSITION: 'Other' }, { 'Prev. Company': 'Other' }
+  ].map(fields => ({ ...template, ...fields }))]);
+  const filters = '?pool=regular&listName=callback&customId=A&assignedTo=unassigned&search=Batch&language=English&product=Roof&prevCompany=Example&endDate=2026-12-01&disposition=NA&disposition=Callback&sortBy=date&sortOrder=asc';
+  const page = await request('/admin/leads' + filters + '&limit=50&page=2');
+  assert.equal(page.total, 1003);
+  assert.equal(page.leads[0]._id, rows[50]._id.toString());
+  const url = '/admin/leads/reassign-filtered' + filters;
+  const body = { newUserId: agentId.toString(), quantity: 1000, expectedTotal: page.total };
+  assert.deepEqual(await request(url, body), { success: true, updated: 1000, skipped: 0 });
+  const assigned = await leads.find({ assignedTo: agentId }).sort({ _id: 1 }).toArray();
+  assert.deepEqual(assigned.map(row => row.Name), rows.slice(0, 1000).map(row => row.Name));
+  assert(assigned.every(row => row.DISPOSITION === null && row.notes === null &&
+    row.language === null && row.Comments === 'preserve' && row.history[0].disposition === 'NA'));
+  assert.equal((await request(url, { ...body, quantity: 3, expectedTotal: 3 })).updated, 3);
+  assert.equal(await leads.countDocuments({ assignedTo: agentId }), 1003);
+  assert.equal((await request('/admin/leads?pool=excluded&search=Batch')).total, 1);
+});
+
+integration('filtered assignment rejects stale counts, invalid destinations and unsafe selection sizes', async () => {
+  const leads = db.collection('leads');
+  await leads.deleteMany({});
+  await leads.insertMany([{ Name: 'Old', Timestamp: '2026-01-01' }, { Name: 'New', Timestamp: '2026-12-01' }]);
+  const url = '/admin/leads/reassign-filtered?pool=regular&sortBy=date&sortOrder=desc';
+  const body = { newUserId: agentId.toString(), quantity: 1, expectedTotal: 2 };
+  for (const [route, fields, status] of [
+    [url, { expectedTotal: 3 }, 409], [url, { newUserId: new ObjectId().toString() }, 400],
+    [url, { quantity: 0 }, 400], [url, { quantity: 1.5 }, 400], [url, { quantity: 3 }, 400],
+    [url.split('?')[0], {}, 400], [url + '&listName[$ne]=A', {}, 400]
+  ]) {
+    const response = await fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, ...fields }) });
+    assert.equal(response.status, status);
+  }
+  assert.equal(await leads.countDocuments({ assignedTo: agentId }), 0);
+  await request(url, body);
+  assert.equal((await leads.findOne({ assignedTo: agentId })).Name, 'New');
+  await request(url + '&assignedTo=' + agentId, { ...body, expectedTotal: 1, newUserId: 'unassigned' });
+  assert.equal(await leads.countDocuments({ assignedTo: agentId }), 0);
 });
 
 integration('current, historical and legacy dispositions partition leads; filters and pagination compose', async () => {
