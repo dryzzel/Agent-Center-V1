@@ -418,14 +418,14 @@ function showRow(index) {
     container.innerHTML = `
     ${state.isFilterActive ? '<div style="background:var(--accent);color:white;padding:8px;border-radius:6px;margin-bottom:12px;text-align:center;">🔍 Filtered View</div>' : ''}
     <div class="row-item"><span class="label">Date Sent:</span><span>${escapeHtml(dateSent)}</span></div>
-    <div class="row-item"><span class="label">Prev. Company:</span><span>${escapeHtml(row['Prev. Company'] || '')}</span></div>
     <div class="row-item"><span class="label">Name:</span><span>${escapeHtml(row['Name'] || '')}</span></div>
     <div class="row-item"><span class="label">Address:</span><span>${escapeHtml(row['Address'] || '')}</span></div>
     <div class="row-item"><span class="label">Phone:</span><span><a href="${phoneTelHref(row['Phone'] || '')}" id="phoneLink">Call: ${escapeHtml(row['Phone'] || '')}</a></span></div>
-    <div class="row-item"><span class="label">Email or Second Phone:</span><span>${escapeHtml(row['Email or Second Phone'] || '')}</span></div>
+    <div class="row-item"><span class="label">Email or Second Phone:</span><span>${escapeHtml(row['Email or Second Phone'] || row.Email || '')}</span></div>
     <div class="row-item"><span class="label">Product:</span><span>${escapeHtml(row['Product'] || '')}</span></div>
     <div class="row-item"><span class="label">Prev. Status:</span><span>${escapeHtml(row['Prev. Status'] || '')}</span></div>
     <div class="row-item"><span class="label">Call Log:</span><span>${escapeHtml(row['Call Log'] || '')}</span></div>
+    <div class="row-item"><span class="label">Comments:</span><span style="white-space: pre-wrap;">${escapeHtml(row.Comments ?? '')}</span></div>
     <hr>
     <div id="agent-actions">
         <div class="row-item">

@@ -3,12 +3,11 @@ import express from "express";
 import cors from "cors";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
-import fs from "fs-extra";
 import dotenv from "dotenv";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
-import csv from "csv-parser";
+import { registerLeadUpload } from './lib/lead-upload.js';
 import { MongoClient, ObjectId } from "mongodb";
 import { SDK } from "@ringcentral/sdk";
 import path from 'path';
@@ -576,52 +575,7 @@ app.delete("/admin/leads/bulk", authAdmin, async (req, res) => {
   }
 });
 
-// Bulk upload leads from CSV
-app.post("/admin/upload", authAdmin, upload.single('file'), async (req, res) => {
-  const { listName, customId } = req.body;
-
-  if (!req.file || !listName || !customId) {
-    return res.status(400).json({ error: "Missing data (file, list name or Custom ID)" });
-  }
-
-  const filePath = req.file.path;
-  const results = [];
-
-  fs.createReadStream(filePath)
-    .pipe(csv({
-      // UTF-8 CSV exports may prefix the first header with an invisible BOM.
-      mapHeaders: ({ header, index }) => index === 0 ? header.replace(/^\uFEFF/, '') : header
-    }))
-    .on('data', (data) => {
-      // Ensure essential fields exist or provide defaults
-      results.push({
-        ...data,
-        listName,
-        customId,
-        assignedTo: null,
-        Timestamp: new Date().toISOString(),
-        DISPOSITION: null // Default disposition
-      });
-    })
-    .on('end', async () => {
-      try {
-        if (results.length > 0) {
-          await db.collection("leads").insertMany(results);
-        }
-        fs.unlink(filePath, (err) => {
-          if (err) console.error("Error deleting temp file:", err);
-        });
-        res.json({ success: true, message: `${results.length} leads uploaded to list '${listName}'` });
-      } catch (err) {
-        console.error("Error inserting leads:", err);
-        res.status(500).json({ error: "Error saving leads to database" });
-      }
-    })
-    .on('error', (err) => {
-      console.error("Error parsing CSV:", err);
-      res.status(500).json({ error: "Error processing CSV file" });
-    });
-});
+registerLeadUpload(app, authAdmin, upload, () => db.collection('leads'));
 
 app.get("/admin/leads/unassigned", authAdmin, async (req, res) => {
   try {

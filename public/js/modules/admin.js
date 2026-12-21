@@ -1,4 +1,5 @@
 import { openContactHistory } from './contact-history.js';
+import { initializeLeadUpload } from './lead-upload.js';
 import { CONFIG } from './config.js';
 import { state } from './state.js';
 import { showToast, showLoader, hideLoader, escapeHtml } from './utils.js';
@@ -47,7 +48,7 @@ export function initializeAdminHub() {
     document.getElementById('confirmDeleteDuplicatesBtn').addEventListener('click', confirmDeleteDuplicates);
     document.getElementById('closeDuplicateModalBtn').addEventListener('click', () => document.getElementById('duplicatePreviewModal').style.display = 'none');
 
-    document.getElementById('upload-leads-btn').addEventListener('click', uploadLeads);
+    initializeLeadUpload(() => { loadAllLeads(); loadFilterOptions(); });
     document.getElementById('getAgentStatsBtn').addEventListener('click', getAgentStats);
     document.getElementById('closeProfileModalBtn').addEventListener('click', () => document.getElementById('agentProfileModal').style.display = 'none');
 
@@ -924,48 +925,6 @@ async function loadUnassignedLeads() {
     } catch (err) { }
     // NOTE: This function was in script.js is legacy  
     // 
-    // But `uploadLeads` refreshes `loadAllLeads` too.
-}
-
-async function uploadLeads() {
-    const listName = document.getElementById('upload-list-name').value;
-    const customId = document.getElementById('upload-custom-id').value.trim();
-    const fileInput = document.getElementById('upload-csv-file');
-    const file = fileInput.files[0];
-    if (!customId) { showToast('Custom ID is required.', 'error'); return; }
-    if (!file) { showToast('Please select a CSV file.'); return; }
-
-    const formData = new FormData();
-    formData.append('listName', listName);
-    formData.append('customId', customId);
-    formData.append('file', file);
-
-    try {
-        const resp = await fetchWithAuth(`${CONFIG.API_BASE_URL}/admin/upload`, {
-            method: 'POST',
-            body: formData
-        });
-        if (resp.status === 413) {
-            showToast('File too large. Please upload a smaller CSV or increase server limit.', 'error');
-            return;
-        }
-        let result;
-        try {
-            result = await resp.json();
-        } catch (parseErr) {
-            console.error('Upload response was not JSON. Status:', resp.status);
-            showToast(`Server error (${resp.status}). Check Nginx/server logs.`, 'error');
-            return;
-        }
-        if (resp.ok) {
-            showToast(result.message, 'success');
-            fileInput.value = '';
-            loadAllLeads(); loadFilterOptions();
-        } else { showToast(`Error: ${result.error || 'Upload failed'}`, 'error'); }
-    } catch (err) {
-        console.error('Upload error:', err);
-        showToast('Connection error while uploading leads.', 'error');
-    }
 }
 
 async function loadAnalyticsDashboard() {

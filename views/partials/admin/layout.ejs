@@ -272,11 +272,11 @@
                     <p class="dashboard-date">Import Leads from CSV</p>
                 </div>
 
-                <div class="dashboard-card" style="max-width: 600px; margin: 0 auto;">
+                <div class="dashboard-card" style="max-width: 900px; margin: 0 auto;">
                     <h2 class="section-title"><i data-feather="upload-cloud"></i> Upload CSV</h2>
                     <div class="form-grid" style="grid-template-columns: 1fr;">
                         <div>
-                            <label class="form-label">Select List</label>
+                            <label class="form-label" for="upload-list-name">Select List</label>
                             <div style="display: flex; gap: 5px;">
                                 <select id="upload-list-name" class="form-input" style="flex:1;">
                                     <option value="Dispos Manual">Dispos Manual</option>
@@ -291,20 +291,35 @@
                             </div>
                         </div>
                         <div>
-                            <label class="form-label">Custom ID <span style="color:var(--danger)">*</span></label>
+                            <label class="form-label" for="upload-custom-id">Custom ID <span style="color:var(--danger)">*</span></label>
                             <input type="text" id="upload-custom-id" class="form-input"
                                 placeholder="Internal Batch ID (Required)">
                         </div>
                         <div>
-                            <label class="form-label">CSV File</label>
+                            <label class="form-label" for="upload-csv-file">CSV File</label>
                             <input type="file" id="upload-csv-file" class="form-input" accept=".csv">
                         </div>
+                        <section id="upload-mapping" hidden aria-labelledby="upload-mapping-title">
+                            <div class="mapping-heading">
+                                <h3 id="upload-mapping-title">Column mapping</h3>
+                                <button type="button" class="small-btn secondary" id="reset-mapping">Reset suggestions</button>
+                            </div>
+                            <div class="mapping-heading">
+                                <span id="mapping-count"></span>
+                                <select id="mapping-sample" class="form-input" aria-label="Sample contact"></select>
+                            </div>
+                            <div class="mapping-line mapping-labels" aria-hidden="true">
+                                <span>CSV column</span><span>Sample value</span><span>Contact field</span>
+                            </div>
+                            <div id="mapping-rows"></div>
+                        </section>
+                        <p id="mapping-feedback" role="status" aria-live="polite"></p>
                         <div style="display: flex; gap: 10px; align-items: center; margin-top: 20px;">
-                            <button id="upload-leads-btn" class="login-btn" style="flex: 1;"><i
+                            <button id="upload-leads-btn" class="login-btn" style="flex: 1;" disabled><i
                                     data-feather="upload"></i>
                                 Upload</button>
                             <button id="upload-info-btn" class="login-btn secondary-btn" style="width: auto;"
-                                title="Important Info"><i data-feather="info"></i></button>
+                                title="CSV guide and template" aria-label="CSV guide and template"><i data-feather="info"></i></button>
                         </div>
                     </div>
                 </div>

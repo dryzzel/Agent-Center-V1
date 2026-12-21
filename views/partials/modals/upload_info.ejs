@@ -2,19 +2,9 @@
     <div class="modal-content" style="max-width: 600px;">
         <h2 class="section-title"><i data-feather="info"></i> CSV Format Requirements</h2>
         <div style="margin-bottom: 20px; text-align: left;">
-            <p>Please ensure your CSV file has the following headers (case-sensitive):</p>
-            <ul style="list-style-type: disc; padding-left: 20px; margin-top: 10px;">
-                <li><b>Name</b></li>
-                <li><b>Phone</b></li>
-                <li><b>Address</b></li>
-                <li><b>Product</b></li>
-                <li><b>Prev. Company</b></li>
-                <li><b>Email or Second Phone</b></li>
-            </ul>
-            <p style="margin-top: 10px; color: var(--subtext);">
-                <small>Note: Any other columns will be imported as-is but might not be displayed in the main
-                    table.</small>
-            </p>
+            <p>Choose a UTF-8, comma-separated CSV with column names in the first row. Check the sample values and choose a contact field for each column before uploading.</p>
+            <p>Map one column to Phone. Map Name if available so agents can see who they’re calling. For an extra column, choose Keep original or Skip column.</p>
+            <p>New contacts start unassigned with a blank disposition. Use Prev. Status for a previous result.</p>
         </div>
         <div class="modal-actions">
             <a href="/leads_template.csv" download="leads_template.csv" class="login-btn"
