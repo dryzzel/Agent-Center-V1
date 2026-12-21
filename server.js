@@ -13,7 +13,7 @@ import { SDK } from "@ringcentral/sdk";
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from "crypto";
-import { leadPoolFilter, leadUpdateWithHistory } from './lib/lead-pools.js';
+import { CALLBACK_LIST, duplicateCandidates, leadPoolFilter, leadUpdateWithHistory } from './lib/lead-pools.js';
 
 
 import { minify } from 'html-minifier';
@@ -649,7 +649,7 @@ app.get("/admin/filters/options", authAdmin, async (req, res) => {
     const cleanProducts = products.filter(p => p).sort();
     const cleanCompanies = companies.filter(c => c).sort();
     const cleanCustomIds = customIds.filter(c => c).sort();
-    const cleanListNames = listNames.filter(l => l).sort();
+    const cleanListNames = [...new Set([...listNames.filter(Boolean), CALLBACK_LIST])].sort();
     const cleanDispositions = dispositions.filter(d => d).sort();
     const cleanLanguages = languages.filter(l => l).sort();
 
@@ -888,6 +888,7 @@ app.post("/admin/leads/deduplicate/preview", authAdmin, async (req, res) => {
   try {
     // 1. Find all duplicates
     const duplicates = await db.collection("leads").aggregate([
+      { $match: duplicateCandidates },
       {
         $group: {
           _id: "$Phone",
@@ -963,6 +964,7 @@ app.post("/admin/leads/deduplicate", authAdmin, async (req, res) => {
 
     // 1. Find all duplicates
     const duplicates = await db.collection("leads").aggregate([
+      { $match: duplicateCandidates },
       {
         $group: {
           _id: "$Phone",
@@ -1002,6 +1004,7 @@ app.post("/admin/leads/deduplicate", authAdmin, async (req, res) => {
     // 3. Delete them
     if (idsToDelete.length > 0) {
       const result = await db.collection("leads").deleteMany({
+        ...duplicateCandidates,
         _id: { $in: idsToDelete }
       });
       totalDeleted = result.deletedCount;

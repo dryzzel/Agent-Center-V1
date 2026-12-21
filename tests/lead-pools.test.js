@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import bcrypt from 'bcryptjs';
 import express from 'express';
 import { MongoClient, ObjectId } from 'mongodb';
-import { leadPoolFilter, leadUpdateWithHistory } from '../lib/lead-pools.js';
+import { CALLBACK_LIST, duplicateCandidates, leadPoolFilter, leadUpdateWithHistory } from '../lib/lead-pools.js';
 
 test('pool parameter defaults and validation', () => {
   assert.deepEqual(leadPoolFilter(), {});
@@ -35,6 +36,8 @@ before(async () => {
   // credentials, migrations or unrelated application endpoints.
   for (const [method, route] of [
     ['get', '/admin/leads'], ['post', '/admin/assign'],
+    ['get', '/admin/filters/options'], ['post', '/admin/leads/deduplicate/preview'],
+    ['post', '/admin/leads/deduplicate'],
     ['post', '/admin/leads/reassign'], ['put', '/admin/leads/:id'],
     ['post', '/agent/progress'], ['get', '/agent/data']
   ]) {
@@ -45,7 +48,7 @@ before(async () => {
     const routeSource = next < 0 ? tail : tail.slice(0, next + 1);
     vm.runInNewContext(routeSource, {
       app, db, ObjectId, authAdmin: auth, authAgent: auth,
-      leadPoolFilter, leadUpdateWithHistory,
+      bcrypt, CALLBACK_LIST, duplicateCandidates, leadPoolFilter, leadUpdateWithHistory,
       console: { log() {}, error: console.error }
     });
   }
@@ -67,6 +70,35 @@ async function request(route, body, method = 'POST') {
   assert.equal(response.status, 200, await response.clone().text());
   return response.json();
 }
+
+integration('callback leads are independent of phone duplicate preview and deletion', async () => {
+  const leads = db.collection('leads');
+  await leads.deleteMany({});
+  assert.deepEqual((await request('/admin/filters/options')).listNames, ['callback']);
+  const password = 'fixture';
+  await db.collection('users').updateOne({ _id: agentId }, { $set: { password: await bcrypt.hash(password, 4) } });
+  await leads.insertMany([
+    { Phone: '111', listName: 'callback', Name: 'Older callback', Timestamp: '2026-01-01' },
+    { Phone: '111', listName: 'callback', Name: 'Newest callback', Timestamp: '2026-01-04' },
+    { Phone: '111', listName: 'Prestige', Name: 'Keep', Timestamp: '2026-01-03' },
+    { Phone: '111', listName: 'Orphan', Name: 'Remove', Timestamp: '2026-01-02', DISPOSITION: 'Callback' },
+    { Phone: '222', listName: 'callback', Name: 'First' },
+    { Phone: '222', listName: 'callback', Name: 'Second' },
+    { Phone: '333', listName: 'callback', Name: 'Shared' },
+    { Phone: '333', listName: 'Prestige', Name: 'Only regular lead' }
+  ]);
+  assert.deepEqual((await request('/admin/filters/options')).listNames, ['Orphan', 'Prestige', 'callback']);
+  const route = '/admin/leads/deduplicate';
+  const { count, preview } = await request(route + '/preview', {});
+  assert.equal(count, 1);
+  assert.equal(preview[0].kept.Name, 'Keep');
+  assert.deepEqual(preview[0].removed.map(lead => lead.Name), ['Remove']);
+  assert.equal((await request(route, { password })).count, 1);
+  assert.equal((await request('/admin/leads?listName=callback')).total, 5);
+  assert.equal(await leads.countDocuments({ Name: 'Remove' }), 0);
+  assert.equal(await leads.countDocuments(), 7);
+  assert.equal((await request(route + '/preview', {})).count, 0);
+});
 
 integration('current, historical and legacy dispositions partition leads; filters and pagination compose', async () => {
   const leads = db.collection('leads');
