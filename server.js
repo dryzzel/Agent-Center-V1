@@ -8,6 +8,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { registerLeadUpload } from './lib/lead-upload.js';
+import { registerLeadRemap } from './lib/lead-remap.js';
 import { MongoClient, ObjectId } from "mongodb";
 import { SDK } from "@ringcentral/sdk";
 import path from 'path';
@@ -577,6 +578,7 @@ app.delete("/admin/leads/bulk", authAdmin, async (req, res) => {
 });
 
 registerLeadUpload(app, authAdmin, upload, () => db.collection('leads'));
+registerLeadRemap(app, authAdmin, upload, () => db.collection('leads'), SECRET);
 
 app.get("/admin/leads/unassigned", authAdmin, async (req, res) => {
   try {

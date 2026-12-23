@@ -1,0 +1,50 @@
+<dialog id="lead-remap" aria-labelledby="remap-title">
+    <header>
+        <h2 id="remap-title">Remap columns</h2>
+        <button type="button" class="small-btn" id="remap-close">Close</button>
+    </header>
+    <div class="remap-body">
+        <fieldset id="remap-editor">
+            <div class="remap-pair">
+                <label>List<select id="remap-list"></select></label>
+                <label>Custom ID<select id="remap-batch"></select></label>
+            </div>
+            <p id="remap-scope">Choose a batch. This includes assigned and unassigned contacts in both pools, regardless of table filters.</p>
+            <div id="remap-controls" hidden>
+                <div class="remap-pair">
+                    <label>Source<select id="remap-mode">
+                        <option value="stored">Stored contact fields</option>
+                        <option value="csv">Original CSV</option>
+                    </select></label>
+                    <label id="remap-file-field" hidden>Original CSV<input type="file" id="remap-file" accept=".csv,text/csv"></label>
+                </div>
+                <section id="remap-keys" hidden>
+                    <h3>Match CSV rows to contacts</h3>
+                    <p>Values must match exactly after trimming spaces. Add a second field to distinguish repeated phone numbers. Blank, missing and ambiguous matches are skipped.</p>
+                    <div class="remap-pair">
+                        <label>Stored field<select id="remap-key"></select></label>
+                        <label>CSV column<select id="remap-key-column"></select></label>
+                        <label>Second field (optional)<select id="remap-key2"></select></label>
+                        <label>Second CSV column<select id="remap-key2-column" disabled></select></label>
+                    </div>
+                </section>
+                <section id="remap-fields" hidden>
+                    <div class="mapping-heading">
+                        <h3>Contact fields</h3>
+                        <select id="remap-sample" aria-label="Stored sample contact"></select>
+                    </div>
+                    <p>Choose a source for each field you want to replace. Blank source values leave existing data intact. To swap two fields, select each as the other's source.</p>
+                    <div class="remap-line remap-labels"><span>Field to update</span><span>Current value</span><span>Use value from</span></div>
+                    <div id="remap-rows"></div>
+                </section>
+            </div>
+        </fieldset>
+        <section id="remap-review" hidden></section>
+    </div>
+    <footer>
+        <div role="status" id="remap-status"></div>
+        <button type="button" class="small-btn" id="remap-back" hidden>Edit mapping</button>
+        <button type="button" class="login-btn" id="remap-preview" disabled>Preview changes</button>
+        <button type="button" class="login-btn" id="remap-apply" hidden>Apply changes</button>
+    </footer>
+</dialog>

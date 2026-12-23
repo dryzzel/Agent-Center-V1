@@ -198,11 +198,12 @@
                                 <option value="custom">Custom</option>
                             </select>
                         </div>
-                        <div
-                            style="display: flex; gap: 10px; align-items: center; justify-content: space-between; grid-column: 1 / -1; width: 100%;">
+                        <div class="lead-filter-actions">
                             <button id="filter-leads-btn" class="login-btn" style="width: 200px;"
                                 onclick="loadAllLeads()"><i data-feather="filter"></i>
                                 Filter</button>
+                            <button id="remap-columns-btn" class="login-btn secondary-btn" type="button">
+                                <i data-feather="columns"></i> Remap Columns</button>
                             <button id="deduplicate-leads-btn" class="login-btn danger-btn"
                                 style="width: auto; padding: 0 16px;" title="Remove Duplicates"
                                 onclick="document.getElementById('deleteOptionsModal').style.display = 'flex'; feather.replace();"><i

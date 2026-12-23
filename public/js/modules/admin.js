@@ -1,6 +1,7 @@
 import { initializeLeadAssignment } from './lead-assignment.js';
 import { openContactHistory } from './contact-history.js';
 import { initializeLeadUpload } from './lead-upload.js';
+import { initializeLeadRemap } from './lead-remap.js';
 import { CONFIG } from './config.js';
 import { state } from './state.js';
 import { showToast, showLoader, hideLoader, escapeHtml } from './utils.js';
@@ -51,6 +52,7 @@ export function initializeAdminHub() {
     document.getElementById('closeDuplicateModalBtn').addEventListener('click', () => document.getElementById('duplicatePreviewModal').style.display = 'none');
 
     initializeLeadUpload(() => { loadAllLeads(); loadFilterOptions(); });
+    initializeLeadRemap(() => { loadAllLeads(currentPage); loadFilterOptions(); });
     document.getElementById('getAgentStatsBtn').addEventListener('click', getAgentStats);
     document.getElementById('closeProfileModalBtn').addEventListener('click', () => document.getElementById('agentProfileModal').style.display = 'none');
 
