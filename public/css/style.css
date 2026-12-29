@@ -649,6 +649,29 @@ body {
   word-break: break-word;
 }
 
+#dataContainer > .row-item:has(> span:last-child:empty) {
+  display: none;
+}
+
+.contact-details summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.contact-details:not([open]) summary span:last-child,
+.contact-details[open] summary span:first-child {
+  display: none;
+}
+
+.contact-details h4 { margin: 20px 0 0; }
+.contact-value { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.contact-value ul { margin: 0; padding-left: 1.1em; }
+.contact-value li + li { margin-top: 8px; }
+
 .row-item {
   margin: 16px 0;
   display: grid;
