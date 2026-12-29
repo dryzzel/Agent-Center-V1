@@ -5,24 +5,30 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
 import multer from 'multer';
+import { ObjectId } from 'mongodb';
 import { registerLeadUpload } from '../lib/lead-upload.js';
 
 async function fixture(t) {
   const dest = await mkdtemp(join(tmpdir(), 'agent-upload-'));
   const inserted = [];
+  const agent = { _id: new ObjectId(), username: 'Agent', role: 'agent' };
   const app = express();
   registerLeadUpload(app, (req, res, next) => next(), multer({ dest }),
-    () => ({ insertMany: async rows => inserted.push(...rows) }));
+    () => ({
+      insertMany: async rows => inserted.push(...rows),
+      findOne: async query => inserted.find(row => row.listName === query.listName && row.customId === query.customId)
+    }), async id => agent._id.equals(id) ? agent : null);
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   t.after(async () => {
     await new Promise(resolve => server.close(resolve));
     await rm(dest, { recursive: true, force: true });
   });
-  async function send(csv, mapping, preview = false) {
+  async function send(csv, mapping, preview = false, initialAgentId) {
     const body = new FormData();
     body.append('file', new Blob([csv]), 'contacts.csv');
-    if (!preview) {
+    if (initialAgentId !== undefined) body.append('initialAgentId', initialAgentId);
+    if (!preview || initialAgentId !== undefined) {
       body.append('listName', 'Prestige');
       body.append('customId', 'Batch 1');
       if (mapping) body.append('mapping', JSON.stringify(mapping));
@@ -31,8 +37,25 @@ async function fixture(t) {
     const response = await fetch(preview ? url + '/preview' : url, { method: 'POST', body });
     return { status: response.status, ...await response.json() };
   }
-  return { inserted, send };
+  return { inserted, send, agent };
 }
+
+test('direct upload assigns a verified agent on insert, preserves DNC and rejects repeated batches', async t => {
+  const { inserted, send, agent } = await fixture(t);
+  const csv = 'Phone,Initial DNC\n123,DNC\n123,';
+  const { columns } = await send(csv, null, true);
+  const id = agent._id.toString();
+  assert.equal((await send(csv, columns, true, id)).initialAgent, 'Agent');
+  assert.equal((await send(csv, columns, false, new ObjectId())).status, 400);
+  agent.role = 'admin';
+  assert.equal((await send(csv, columns, false, id)).status, 400);
+  agent.role = 'agent';
+  assert.equal(inserted.length, 0);
+  assert.equal((await send(csv, columns, false, id)).status, 200);
+  assert.equal((await send(csv, columns, false, id)).status, 409);
+  assert.deepEqual(inserted.map(r => r.DISPOSITION), ['Do Not Call', null]);
+  assert.ok(inserted.every(r => r.assignedTo === agent._id));
+});
 
 test('review and edit duplicate source columns by position before importing', async t => {
   const { inserted, send } = await fixture(t);
@@ -53,6 +76,35 @@ test('review and edit duplicate source columns by position before importing', as
   assert.deepEqual(lead, { Name: 'Doe, Pat', Phone: '00123', Source: 'West', 'Call Log': 'a\nb',
     listName: 'Prestige', customId: 'Batch 1', assignedTo: null, DISPOSITION: null });
   assert.equal(inserted[1].Phone, '00789');
+});
+
+test('Initial DNC sets only marked dispositions, including on duplicate and blank phones', async t => {
+  const { inserted, send } = await fixture(t);
+  const csv = 'Phone,Prev. Status,Initial DNC\n123,Sale,\n123,, dnc \n,VM,Do Not Call\n456,DNC,';
+  const preview = await send(csv, null, true);
+  assert.equal(preview.dncCount, 2);
+  assert.equal(preview.columns[2].locked, true);
+  assert.equal(inserted.length, 0);
+  assert.equal((await send(csv, preview.columns)).status, 200);
+  assert.deepEqual(inserted.map(r => r.DISPOSITION), [null, 'Do Not Call', 'Do Not Call', null]);
+  assert.ok(inserted.every(r => !('Initial DNC' in r) && r.assignedTo === null));
+  assert.equal((await send('Phone,Initial DNC\n123,DNC')).status, 200);
+  assert.equal(inserted.at(-1).DISPOSITION, 'Do Not Call');
+});
+
+test('invalid DNC values and bypassed or duplicate controls reject the whole file', async t => {
+  const { inserted, send } = await fixture(t);
+  const csv = 'Phone,Initial DNC\n123,DNC';
+  const { columns } = await send(csv, null, true);
+  for (const file of [csv + '\n456,Sale', csv + '\n456', 'Phone,Initial DNC,Initial DNC\n123,DNC,']) {
+    assert.equal((await send(file, null, true)).status, 400);
+    assert.equal((await send(file)).status, 400);
+  }
+  for (const target of ['Comments', 'skip', 'keep']) {
+    columns[1].target = target;
+    assert.equal((await send(csv, columns)).status, 400);
+  }
+  assert.equal(inserted.length, 0);
 });
 
 test('reject stale or unsafe mappings, missing Phone and malformed rows before inserting', async t => {

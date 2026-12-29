@@ -577,7 +577,8 @@ app.delete("/admin/leads/bulk", authAdmin, async (req, res) => {
   }
 });
 
-registerLeadUpload(app, authAdmin, upload, () => db.collection('leads'));
+registerLeadUpload(app, authAdmin, upload, () => db.collection('leads'), id =>
+  db.collection('users').findOne({ _id: new ObjectId(id) }, { projection: { username: 1, role: 1 } }));
 registerLeadRemap(app, authAdmin, upload, () => db.collection('leads'), SECRET);
 
 app.get("/admin/leads/unassigned", authAdmin, async (req, res) => {

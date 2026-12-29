@@ -62,11 +62,16 @@ export function initializeLeadUpload(afterUpload) {
             const select = document.createElement('select');
             select.id = label.htmlFor;
             select.className = 'form-input';
-            for (const field of preview.fields) select.add(new Option(field, field));
-            if (column.canKeep && !preview.fields.includes(column.header.trim())) {
-                select.add(new Option('Keep original', 'keep'));
+            if (column.locked) {
+                select.add(new Option('Initial DNC (required)', column.target));
+                select.disabled = true;
+            } else {
+                for (const field of preview.fields) select.add(new Option(field, field));
+                if (column.canKeep && !preview.fields.includes(column.header.trim())) {
+                    select.add(new Option('Keep original', 'keep'));
+                }
+                select.add(new Option('Skip column', 'skip'));
             }
-            select.add(new Option('Skip column', 'skip'));
             select.value = column.target;
             select.onchange = validate;
             line.append(label, value, select);
@@ -112,7 +117,8 @@ export function initializeLeadUpload(afterUpload) {
             const data = await send('/preview', body, signal);
             if (signal.aborted) return;
             preview = data;
-            document.getElementById('mapping-count').textContent = data.count.toLocaleString() + (data.count === 1 ? ' contact' : ' contacts');
+            const dnc = data.columns.some(column => column.locked) ? ' · ' + data.dncCount.toLocaleString() + ' Do Not Call' : '';
+            document.getElementById('mapping-count').textContent = data.count.toLocaleString() + (data.count === 1 ? ' contact' : ' contacts') + dnc;
             sample.replaceChildren(...data.samples.map((_, i) => new Option('Sample ' + (i + 1), String(i))));
             renderMapping();
             panel.hidden = false;
@@ -131,7 +137,7 @@ export function initializeLeadUpload(afterUpload) {
         body.append('mapping', JSON.stringify(selects.map((select, i) => ({
             header: preview.columns[i].header, target: select.value
         }))));
-        const controls = [list, batch, fileInput, submit, reset, document.getElementById('add-custom-list-btn'), ...selects];
+        const controls = [list, batch, fileInput, submit, reset, document.getElementById('add-custom-list-btn'), ...selects.filter(select => !select.disabled)];
         controls.forEach(control => { control.disabled = true; });
         message('Uploading contacts…');
         try {
