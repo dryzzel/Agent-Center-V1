@@ -90,10 +90,14 @@
             <div id="admin-view-leads" class="admin-view" style="display: none;">
                 <div class="dashboard-header">
                     <h1 class="dashboard-title">Lead Management</h1>
-                    <p class="dashboard-date">Filter, Assign, and Manage Leads</p>
+                    <div class="lead-tabs" role="tablist" aria-label="Lead Management">
+                        <button type="button" role="tab" id="leads-tab" aria-controls="leads-panel" aria-selected="true">Leads</button>
+                        <button type="button" role="tab" id="assignments-tab" aria-controls="assignments-panel"
+                            aria-selected="false" tabindex="-1">Assignments by agent</button>
+                    </div>
                 </div>
 
-                <div class="dashboard-card">
+                <div class="dashboard-card" role="tabpanel" id="leads-panel" aria-labelledby="leads-tab">
                     <h2 class="section-title"><i data-feather="filter"></i> Filters</h2>
                     <div class="lead-pool-control">
                         <span id="lead-pool-regular-label">Regular leads</span>
@@ -238,6 +242,30 @@
                         </div>
                     </div>
                 </div>
+                <section class="dashboard-card" role="tabpanel" id="assignments-panel" aria-labelledby="assignments-tab" hidden>
+                    <div class="assignment-toolbar">
+                        <div>
+                            <h2 class="section-title">List assignments</h2>
+                            <p class="dashboard-date">Includes regular and excluded leads. Unassigned leads are omitted.</p>
+                        </div>
+                        <input type="search" class="form-input" id="assignment-search"
+                            aria-label="Search agents" placeholder="Search agents" autocomplete="off">
+                        <button id="refresh-assignments" type="button" class="small-btn">
+                            <i data-feather="refresh-cw" aria-hidden="true"></i> Refresh
+                        </button>
+                    </div>
+                    <p id="assignment-status" role="status"></p>
+                    <table class="data-table" id="assignment-table" aria-label="Leads assigned by agent and list" hidden>
+                        <thead>
+                            <tr>
+                                <th scope="col">Agent</th>
+                                <th scope="col">Total leads</th>
+                                <th scope="col">Leads by list</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </section>
             </div>
 
             <!-- VIEW: USER MANAGEMENT -->

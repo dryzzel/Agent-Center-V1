@@ -1,4 +1,5 @@
 import { initializeLeadAssignment } from './lead-assignment.js';
+import { initializeAssignmentReport } from './assignment-report.js';
 import { openContactHistory } from './contact-history.js';
 import { initializeLeadUpload } from './lead-upload.js';
 import { initializeLeadRemap } from './lead-remap.js';
@@ -15,10 +16,13 @@ let agentChart = null;
 let adminLeadsData = [];
 let leadRequestVersion = 0;
 let leadAssignment;
+let assignmentReport;
 let performanceChart = null;
 
 export function initializeAdminHub() {
+    assignmentReport = initializeAssignmentReport();
     document.getElementById('adminRefreshBtn').addEventListener('click', async () => {
+        if (assignmentReport.isVisible()) return assignmentReport.refresh();
         try {
             showToast('Refreshing dashboard...', 'info');
             await Promise.all([
@@ -92,6 +96,7 @@ export function showAdminView(viewId) {
         loadUsersSummary();
         loadFilterOptions();
     } else if (viewId === 'leads') {
+        assignmentReport.showLeads();
         loadFilterOptions();
         loadAllLeads();
     } else if (viewId === 'users') {

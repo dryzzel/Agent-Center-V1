@@ -36,7 +36,7 @@ before(async () => {
   // Register the real route bodies without executing startup, remote services,
   // credentials, migrations or unrelated application endpoints.
   for (const [method, route] of [
-    ['get', '/admin/leads'], ['post', '/admin/assign'],
+    ['get', '/admin/leads'], ['post', '/admin/assign'], ['get', '/admin/leads/assignments'],
     ['get', '/admin/filters/options'], ['post', '/admin/leads/deduplicate/preview'],
     ['post', '/admin/leads/deduplicate'],
     ['post', '/admin/leads/reassign'], ['post', '/admin/leads/reassign-filtered'], ['put', '/admin/leads/:id'],
@@ -236,4 +236,40 @@ integration('history is not duplicated; pool reads leave agent data, order and p
   const first = await leads.findOne({ Name: 'First' });
   await request('/admin/leads/reassign', { newUserId: agentId.toString(), leadIds: [first._id.toString()] });
   assert.equal((await leads.findOne({ _id: first._id })).history.length, 1);
+});
+
+integration('assignment report counts all pools and batches per agent and list, including agents with zero leads', async () => {
+  const leads = db.collection('leads');
+  await leads.deleteMany({});
+  const carlos = new ObjectId(), admin = new ObjectId(), empty = new ObjectId();
+  await db.collection('users').insertMany([
+    { _id: carlos, role: 'agent', username: 'Carlos', password: 'private' },
+    { _id: admin, role: 'admin', username: 'Administrator' },
+    { _id: empty, role: 'agent', username: 'No leads' }
+  ]);
+  await leads.insertMany([
+    ...Array.from({ length: 1000 }, (_, i) => ({
+      assignedTo: carlos, listName: i < 300 ? 'Prestige' : 'Clean Energy',
+      customId: i < 150 ? 'First batch' : 'Second batch',
+      DISPOSITION: i < 20 ? 'Do Not Call' : null,
+      history: i === 500 ? [{ disposition: 'Sale' }] : []
+    })),
+    { assignedTo: agentId, listName: 'callback', Phone: '123' },
+    { assignedTo: agentId, listName: 'callback', Phone: '123' },
+    { assignedTo: agentId }, { assignedTo: agentId, listName: '  ' },
+    { assignedTo: null }, { assignedTo: admin }, { assignedTo: new ObjectId() }
+  ]);
+  const url = '/admin/leads/assignments';
+  const { agents } = await request(url);
+  assert.deepEqual(agents, [
+    { username: 'Carlos', total: 1000, lists: [
+      { listName: 'Clean Energy', count: 700 }, { listName: 'Prestige', count: 300 }
+    ] },
+    { username: 'No leads', total: 0, lists: [] },
+    { username: 'Test agent', total: 4, lists: [
+      { listName: null, count: 2 }, { listName: 'callback', count: 2 }
+    ] }
+  ]);
+  await leads.updateOne({ assignedTo: carlos }, { $set: { assignedTo: empty } });
+  assert.deepEqual((await request(url)).agents.map(a => a.total), [999, 1, 4]);
 });

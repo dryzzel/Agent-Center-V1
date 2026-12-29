@@ -118,6 +118,7 @@ async function connectDB() {
     try {
       await db.collection("leads").createIndex({ Timestamp: -1, _id: -1 });
       await db.collection("leads").createIndex({ assignedTo: 1 });
+      await db.collection("leads").createIndex({ assignedTo: 1, listName: 1 });
       await db.collection("leads").createIndex({ DISPOSITION: 1 });
       await db.collection("leads").createIndex({ listName: 1 });
       await db.collection("leads").createIndex({ Phone: 1 });
@@ -613,6 +614,40 @@ app.post("/admin/assign", authAdmin, async (req, res) => {
   } catch (err) {
     console.error("Error assigning leads:", err);
     res.status(500).json({ error: "Error assigning leads." });
+  }
+});
+
+// Report current ownership across both lead pools, independent of the lead table filters.
+app.get("/admin/leads/assignments", authAdmin, async (req, res) => {
+  try {
+    const agents = await db.collection("users").find(
+      { role: "agent" }, { projection: { username: 1 } }
+    ).sort({ username: 1 }).toArray();
+    const byAgent = new Map(agents.map(({ _id, username }) => [
+      _id.toString(), { username, total: 0, lists: [] }
+    ]));
+    const counts = db.collection("leads").aggregate([
+      { $match: { assignedTo: { $in: agents.map(agent => agent._id) } } },
+      { $group: {
+        _id: {
+          agent: "$assignedTo",
+          list: { $trim: { input: { $cond: [
+            { $eq: [{ $type: "$listName" }, "string"] }, "$listName", ""
+          ] } } }
+        },
+        count: { $sum: 1 }
+      } },
+      { $sort: { count: -1, "_id.list": 1 } }
+    ]);
+    for await (const { _id, count } of counts) {
+      const agent = byAgent.get(_id.agent.toString());
+      agent.total += count;
+      agent.lists.push({ listName: _id.list || null, count });
+    }
+    res.set("Cache-Control", "no-store").json({ agents: [...byAgent.values()] });
+  } catch (error) {
+    console.error("Error loading list assignments:", error);
+    res.status(500).json({ error: "Could not load list assignments." });
   }
 });
 
