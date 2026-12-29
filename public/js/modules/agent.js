@@ -1,5 +1,5 @@
 import { openContactHistory } from './contact-history.js';
-import { contactDetails } from './contact-details.js';
+import { hasContactDetails, openContactDetails } from './contact-details.js';
 import { CONFIG } from './config.js';
 import { state } from './state.js';
 import { showToast, escapeHtml, phoneTelHref, showScreen } from './utils.js';
@@ -400,6 +400,8 @@ function performSearch(searchTerm) {
 function showRow(index) {
     const container = document.getElementById('dataContainer');
     const currentData = state.isFilterActive ? state.filteredData : state.data;
+    const detailsDialog = document.getElementById('contactDetailsModal');
+    if (detailsDialog.open) detailsDialog.close();
     const historyDialog = document.getElementById('leadHistoryModal');
     if (historyDialog.open && historyDialog.dataset.leadId !== currentData?.[index]?._id) historyDialog.close();
     if (!currentData || !currentData[index]) {
@@ -418,7 +420,10 @@ function showRow(index) {
     container.style.display = 'block';
     container.innerHTML = `
     ${state.isFilterActive ? '<div style="background:var(--accent);color:white;padding:8px;border-radius:6px;margin-bottom:12px;text-align:center;">🔍 Filtered View</div>' : ''}
-    <div class="row-item"><span class="label">Name:</span><span>${escapeHtml(row['Name'] || '')}</span></div>
+    <div class="row-item"><span class="label">Name:</span><span class="contact-name">${escapeHtml(row.Name || '')}${hasContactDetails(row) ? `
+        <button id="viewDetailsBtn" type="button" aria-haspopup="dialog" aria-controls="contactDetailsModal">
+            <i data-feather="layers" aria-hidden="true"></i> More details
+        </button>` : ''}</span></div>
     <div class="row-item"><span class="label">Phone:</span><span><a href="${phoneTelHref(row['Phone'] || '')}" id="phoneLink">Call: ${escapeHtml(row['Phone'] || '')}</a></span></div>
     <div class="row-item"><span class="label">Address:</span><span>${escapeHtml(row['Address'] || '')}</span></div>
     <div class="row-item"><span class="label">${dateSent ? 'Date Sent' : 'Appointment'}:</span><span>${escapeHtml(dateSent || row['Appointment date'] || '')}</span></div>
@@ -427,7 +432,6 @@ function showRow(index) {
     <div class="row-item"><span class="label">Prev. Status:</span><span>${escapeHtml(row['Prev. Status'] || '')}</span></div>
     <div class="row-item"><span class="label">Call Log:</span><span>${escapeHtml(row['Call Log'] || '')}</span></div>
     <div class="row-item"><span class="label">Comments:</span><span style="white-space: pre-wrap;">${escapeHtml(row.Comments ?? '')}</span></div>
-    ${contactDetails(row)}
     <hr>
     <div id="agent-actions">
         <div class="row-item">
@@ -479,6 +483,7 @@ function showRow(index) {
     </div>
   `;
 
+    document.getElementById('viewDetailsBtn')?.addEventListener('click', () => openContactDetails(row));
     const select = document.getElementById('dispositionSelect');
     let currentDispo = row['DISPOSITION'] || '';
     if (currentDispo === 'DC') currentDispo = 'Disconnected';

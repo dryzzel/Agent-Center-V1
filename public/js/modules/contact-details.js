@@ -4,44 +4,81 @@ import { escapeHtml } from './utils.js';
 const internal = new Set([
     '_id', 'listname', 'customid', 'assignedto', 'timestamp', 'disposition',
     'history', 'notes', 'callback', 'callbackdate', 'language', 'agent', 'originalindex',
-    'createdat', 'updatedat', 'assignedat', 'password', 'token', 'constructor', 'prototype'
+    'createdat', 'updatedat', 'assignedat', 'password', 'token', 'sessionid', 'constructor', 'prototype'
 ]);
 const onCard = new Set([
     'Name', 'Phone', 'Address', 'Date Sent', 'Email or Second Phone',
     'Product', 'Prev. Status', 'Call Log', 'Comments'
 ]);
 
-export function contactDetails(row) {
-    const agentNotes = typeof row['Agent notes'] === 'string' ? row['Agent notes'].trim() : '';
-    const groups = new Map([
-        ['Names', []], ['Phone numbers', []], ['Addresses', []], ['Other details', []]
-    ]);
+function* extraFields(row) {
     for (const [key, value] of Object.entries(row)) {
-        if (key === 'Agent notes' && agentNotes) continue;
-        if (key.startsWith('_') || key.startsWith('$') || internal.has(key.split('.')[0].toLowerCase())) continue;
+        const name = key.trim();
+        if (!name || name.startsWith('_') || name.startsWith('$') ||
+            internal.has(name.split('.')[0].replace(/[ _-]/g, '').toLowerCase())) continue;
         if (onCard.has(key) || (key === 'Email' && !row['Email or Second Phone']) ||
             (key === 'Date' && !row['Date Sent']) ||
             (key === 'Appointment date' && !row['Date Sent'] && !row.Date)) continue;
         if (!['string', 'number', 'boolean'].includes(typeof value) || !String(value).trim()) continue;
 
-        const label = key.replace(/_/g, ' ');
-        const section = /phone|mobile|telephone/i.test(label) ? 'Phone numbers'
-            : /address/i.test(label) && !/email/i.test(label) ? 'Addresses'
-            : /\bname\b/i.test(label) ? 'Names' : 'Other details';
-        // Preserve phone types, scores and punctuation. Never auto-dial an alternative.
-        const items = section === 'Phone numbers' || section === 'Addresses'
-            ? String(value).split(/;\s*|\r?\n/).filter(item => item.trim()) : [value];
-        const content = items.length > 1
-            ? '<ul>' + items.map(item => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>'
-            : escapeHtml(value);
-        groups.get(section).push('<div class="row-item"><span class="label">' +
-            escapeHtml(label) + '</span><div class="contact-value">' + content + '</div></div>');
+        yield { label: name.replace(/_/g, ' '), value: String(value).trim() };
     }
-    const notes = agentNotes ? '<h4>Agent notes</h4><div class="contact-value">' +
-        escapeHtml(agentNotes) + '</div>' : '';
-    const body = notes + [...groups].filter(([, fields]) => fields.length)
-        .map(([title, fields]) => '<h4>' + title + '</h4>' + fields.join('')).join('');
-    if (!body) return '';
-    return '<details class="contact-details"><summary><span>Show all details</span>' +
-        '<span>Hide details</span></summary>' + body + '</details>';
+}
+
+// Defer formatting long lists and notes until the agent opens this contact.
+export function hasContactDetails(row) {
+    return !extraFields(row).next().done;
+}
+
+function sectionFor(label) {
+    if (/^(agent|personal)[ -]*(?:\d+[ -]*)?notes?\b/i.test(label) || /^notes? \d+$/i.test(label)) return 'notes';
+    if (/phone|mobile|telephone/i.test(label)) return 'phones';
+    if (/address/i.test(label) && !/e[ -]?mail/i.test(label)) return 'addresses';
+    if (/\bname\b|aliases/i.test(label)) return 'names';
+    return 'other';
+}
+
+function formatValue(value, section) {
+    // Keep each type/score with its number, and preserve commas within addresses.
+    if (section === 'phones' || section === 'addresses') {
+        const items = value.split(/[;\r\n]+/).map(item => item.trim()).filter(Boolean);
+        if (items.length > 1) return '<ul>' + items.map(item => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>';
+    }
+    return escapeHtml(value);
+}
+
+export function contactDetails(row) {
+    const titles = { notes: 'Agent notes', phones: 'Phone numbers', addresses: 'Addresses', names: 'Names', other: 'Other details' };
+    const groups = { notes: [], phones: [], addresses: [], names: [], other: [] };
+    for (const { label, value } of extraFields(row)) {
+        const section = sectionFor(label);
+        const content = formatValue(value, section);
+        if (section === 'notes') {
+            const heading = /^agent notes$/i.test(label) ? '' : '<strong>' + escapeHtml(label) + '</strong>';
+            groups.notes.push(heading + '<p>' + content + '</p>');
+        } else {
+            groups[section].push('<dt>' + escapeHtml(label) + '</dt><dd>' + content + '</dd>');
+        }
+    }
+    return Object.entries(groups).filter(([, items]) => items.length)
+        .map(([section, items]) => {
+            const body = section === 'notes' ? items.join('') : '<dl>' + items.join('') + '</dl>';
+            return `<section class="details-${section}"><h3>${titles[section]}</h3>${body}</section>`;
+        })
+        .join('');
+}
+
+export function openContactDetails(row) {
+    const dialog = document.getElementById('contactDetailsModal');
+    const title = document.getElementById('contactDetailsName');
+    const content = document.getElementById('contactDetailsBody');
+    title.textContent = [row.Name, row.Phone].filter(Boolean).join(' · ');
+    content.innerHTML = contactDetails(row);
+    dialog.onclose = () => {
+        if (dialog.open) return;
+        title.textContent = '';
+        content.replaceChildren();
+    };
+    dialog.showModal();
+    content.scrollTop = 0;
 }
