@@ -8,6 +8,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { registerLeadUpload } from './lib/lead-upload.js';
+import { registerPrestigeImport } from './lib/prestige-import.js';
 import { registerLeadRemap } from './lib/lead-remap.js';
 import { MongoClient, ObjectId } from "mongodb";
 import { SDK } from "@ringcentral/sdk";
@@ -195,6 +196,7 @@ async function autoMigrateDispositions(database) {
 // y Express.json para parsear bodies de requests.
 app.use(helmet());
 app.use(cors({ origin: "*", methods: ["GET", "POST", "PUT", "DELETE"], allowedHeaders: ["Content-Type", "Authorization"] }));
+registerPrestigeImport(app, () => db);
 app.use(express.json());
 
 // Limitador de tasa para el login.
