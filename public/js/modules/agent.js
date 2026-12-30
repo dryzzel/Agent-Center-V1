@@ -1,5 +1,6 @@
 import { openContactHistory } from './contact-history.js';
 import { hasContactDetails, openContactDetails } from './contact-details.js';
+import { dateAdded, orderByDateAdded } from './contact-order.js';
 import { CONFIG } from './config.js';
 import { state } from './state.js';
 import { showToast, escapeHtml, phoneTelHref, showScreen } from './utils.js';
@@ -9,7 +10,7 @@ import { openLeadForm, copyFormToClipboard, addProductRow } from './form.js';
 let performanceChart = null;
 
 export function initializeApp() {
-    document.getElementById('searchInput').addEventListener('input', (e) => performSearch(e.target.value));
+    document.getElementById('searchInput').addEventListener('input', () => updateContactView());
     document.getElementById('nextBtn').addEventListener('click', nextRow);
     document.getElementById('prevBtn').addEventListener('click', prevRow);
 
@@ -103,16 +104,19 @@ async function loadAgentData() {
         state.lastSavedIndex = -1;
         state.isFilterActive = false;
         state.filteredData = [];
-        state.selectedDispositions = [];
+        state.contactFilters = null;
         state.availableDispositions = [];
         state.availableLists = [];
         state.availableCustomIds = [];
         extractFilterData();
-        loadSavedFilters();
-        updateFilterStats();
-        showRow(state.currentIndex);
+        const lastLeadId = loadSavedFilters();
+        if (state.contactFilters) updateContactView(lastLeadId);
+        else {
+            updateFilterStats();
+            showRow(state.currentIndex);
+            updateCurrentPosition();
+        }
         updateCounters();
-        updateCurrentPosition();
     } catch (err) {
         showToast('Connection error while loading data');
     }
@@ -124,7 +128,9 @@ function loadSavedFilters() {
         const filters = userData.filters;
         if (!filters) return;
 
-        let hasActiveFilter = false;
+        const order = document.getElementById('filterContactOrder');
+        order.value = ['oldest', 'newest'].includes(filters.order) ? filters.order : '';
+        let hasActiveFilter = Boolean(order.value);
 
         // Restore Dispositions
         if (filters.dispositions && Array.isArray(filters.dispositions)) {
@@ -153,7 +159,8 @@ function loadSavedFilters() {
         }
 
         if (hasActiveFilter) {
-            applyFilter();
+            state.contactFilters = readContactFilters();
+            return filters.lastLeadId;
         }
     } catch (e) {
         console.error("Error loading saved filters", e);
@@ -225,12 +232,13 @@ function updateFilterOptions() {
     const uniqueDispos = [...new Set(state.availableDispositions)].filter(d => d && d !== 'N/A');
     const allDispositions = ['N/A', ...uniqueDispos.sort()];
 
+    const checked = new Set(Array.from(el.querySelectorAll('input:checked'), cb => cb.value));
     el.innerHTML = allDispositions.map(d => {
         const label = d === 'N/A' ? 'N/A (Not Called)' : d;
         return `
     <div class="filter-option">
-      <input type="checkbox" id="filter-${d}" value="${d}">
-      <label for="filter-${d}">${label}</label>
+      <input type="checkbox" id="filter-${escapeHtml(d)}" value="${escapeHtml(d)}" ${checked.has(d) ? 'checked' : ''}>
+      <label for="filter-${escapeHtml(d)}">${escapeHtml(label)}</label>
     </div>`;
     }).join('');
 }
@@ -260,19 +268,16 @@ function clearFilter() {
     document.querySelectorAll('#filterOptions input[type="checkbox"]').forEach(cb => cb.checked = false);
     document.getElementById('filterList').value = "";
     document.getElementById('filterCustomId').value = "";
-    state.selectedDispositions = [];
-    state.isFilterActive = false;
-    state.filteredData = [];
-    state.currentIndex = 0;
+    document.getElementById('filterContactOrder').value = '';
+    document.getElementById('searchInput').value = '';
+    state.contactFilters = null;
 
     // Clear from storage
     const userData = JSON.parse(localStorage.getItem(`userData_${state.currentUser.id}`) || '{}');
     delete userData.filters;
     localStorage.setItem(`userData_${state.currentUser.id}`, JSON.stringify(userData));
 
-    updateFilterStats();
-    showRow(state.currentIndex);
-    updateCurrentPosition();
+    updateContactView();
 }
 
 function hideFilterPanel() {
@@ -280,91 +285,111 @@ function hideFilterPanel() {
     document.getElementById('toggleFilterBtn').textContent = '🔍 Show Filters';
 }
 
-function applyFilter() {
-    const checked = Array.from(document.querySelectorAll('#filterOptions input[type="checkbox"]:checked')).map(cb => cb.value);
-    state.selectedDispositions = checked;
-
-    const selectedList = document.getElementById('filterList').value;
-    const selectedCustomId = document.getElementById('filterCustomId').value;
-
-    if (!state.selectedDispositions.length && !selectedList && !selectedCustomId) {
-        showToast('Please select at least one filter criterion');
-        return;
-    }
-
-    state.filteredData = state.data.filter(row => {
-        const d = (row['DISPOSITION'] || '').toString();
-        const l = (row['listName'] || '').toString();
-        const c = (row['customId'] || '').toString();
-
-        // Handle disposition matching: N/A means null/empty disposition
-        let matchDisposition = state.selectedDispositions.length === 0;
-        if (!matchDisposition) {
-            matchDisposition = state.selectedDispositions.some(selectedDisp => {
-                if (selectedDisp === 'N/A') {
-                    // N/A matches empty or null dispositions
-                    return !d || d === '' || d === 'null';
-                } else {
-                    return d === selectedDisp;
-                }
-            });
-        }
-
-        const matchList = !selectedList || l === selectedList;
-        const matchCustomId = !selectedCustomId || c === selectedCustomId;
-
-        return matchDisposition && matchList && matchCustomId;
-    });
-
-    // Save to storage
-    const userData = JSON.parse(localStorage.getItem(`userData_${state.currentUser.id}`) || '{}');
-    userData.filters = {
-        dispositions: state.selectedDispositions,
-        list: selectedList,
-        customId: selectedCustomId
+function readContactFilters() {
+    return {
+        dispositions: Array.from(document.querySelectorAll('#filterOptions input:checked'), cb => cb.value),
+        list: document.getElementById('filterList').value,
+        customId: document.getElementById('filterCustomId').value,
+        order: document.getElementById('filterContactOrder').value
     };
-    localStorage.setItem(`userData_${state.currentUser.id}`, JSON.stringify(userData));
+}
 
-    state.isFilterActive = true;
-    state.currentIndex = 0;
+function applyFilter() {
+    const filters = readContactFilters();
+    const active = filters.dispositions.length || filters.list || filters.customId || filters.order;
+    state.contactFilters = active ? filters : null;
+    const key = `userData_${state.currentUser.id}`;
+    const userData = JSON.parse(localStorage.getItem(key) || '{}');
+    userData.filters = state.contactFilters;
+    localStorage.setItem(key, JSON.stringify(userData));
+    updateContactView();
+}
+
+function updateContactView(lastLeadId) {
+    const search = document.getElementById('searchInput').value.trim().toLowerCase();
+    const { dispositions = [], list, customId, order } = state.contactFilters || {};
+    state.isFilterActive = Boolean(state.contactFilters || search);
+    state.filteredData = [];
+    if (state.isFilterActive) {
+        const matches = state.data.filter(row => {
+            if (list && String(row.listName || '').trim() !== list) return false;
+            if (customId && String(row.customId || '').trim() !== customId) return false;
+            const disposition = String(row.DISPOSITION || '').trim();
+            const label = !disposition || disposition === 'null' ? 'N/A' : disposition;
+            if (dispositions.length && !dispositions.includes(label)) return false;
+            return !search || Object.values(row).some(value => String(value).toLowerCase().includes(search));
+        });
+        state.filteredData = orderByDateAdded(matches, order);
+    }
+    state.currentIndex = order && lastLeadId
+        ? Math.max(0, state.filteredData.findIndex(row => row._id === lastLeadId)) : 0;
     updateFilterStats();
     updateFilteredContactsList();
     showRow(state.currentIndex);
     updateCurrentPosition();
 }
 
+function contactOrderLabel() {
+    const order = state.contactFilters?.order;
+    return order ? (order === 'newest' ? 'Newest first' : 'Oldest first') : '';
+}
+
+function contactFilterSummary() {
+    const { dispositions = [], list, customId } = state.contactFilters || {};
+    const info = [];
+    if (dispositions.length) info.push(`Dispositions: ${dispositions.join(', ')}`);
+    if (list) info.push(`List: ${list}`);
+    if (customId) info.push(`Custom ID: ${customId}`);
+    if (contactOrderLabel()) info.push(contactOrderLabel());
+    return info;
+}
+
 function updateFilterStats() {
     const stats = document.getElementById('filterStats');
-    const currentData = state.isFilterActive ? state.filteredData.map(f => f.row) : state.data;
-    stats.textContent = `Showing: ${currentData.length} of ${state.data.length} contacts`;
-    if (state.isFilterActive) {
-        const listVal = document.getElementById('filterList').value;
-        const customIdVal = document.getElementById('filterCustomId').value;
-        let info = [];
-        if (state.selectedDispositions.length) info.push(`Disp: ${state.selectedDispositions.join(', ')}`);
-        if (listVal) info.push(`List: ${listVal}`);
-        if (customIdVal) info.push(`ID: ${customIdVal}`);
-
-        stats.innerHTML += `<br><small>Filter: ${info.join(' | ')}</small>`;
+    const count = state.isFilterActive ? state.filteredData.length : state.data.length;
+    stats.textContent = `Showing: ${count} of ${state.data.length} contacts`;
+    const info = contactFilterSummary();
+    if (info.length) {
+        const details = document.createElement('small');
+        details.textContent = info.join(' | ');
+        stats.append(document.createElement('br'), details);
     }
 }
 
 function updateFilteredContactsList() {
     const list = document.getElementById('filteredContactsList');
+    list.onscroll = null;
+    list.replaceChildren();
+    list.scrollTop = 0;
+    if (!state.isFilterActive) {
+        list.innerHTML = '<p style="text-align:center;color:var(--subtext);">No filtered contacts</p>';
+        return;
+    }
     if (!state.filteredData.length) {
         list.innerHTML = '<p style="text-align:center;color:var(--subtext);">No contacts match the filter</p>';
         return;
     }
-    list.innerHTML = state.filteredData.map((row, i) => {
-        const name = row['Name'] || 'No name';
-        const phone = row['Phone'] || 'No phone';
-        const dispo = row['DISPOSITION'] || 'No disposition';
-        return `
-      <div class="filter-option" style="cursor:pointer;padding:8px;margin:2px 0;border-radius:4px;border:1px solid var(--border);" onclick="goToFilteredContact(${i})">
-        <strong>${escapeHtml(name)}</strong><br><small>📞 ${escapeHtml(phone)}</small><br><small>🟦 ${escapeHtml(dispo)}</small>
-      </div>`;
-    }).join('');
-    if (window.feather) feather.replace();
+    // Navigation uses the entire result set. Only build sidebar rows near the viewport.
+    const contacts = state.filteredData;
+    function appendBatch() {
+        const start = list.childElementCount;
+        const html = contacts.slice(start, start + 100).map((row, offset) => {
+            const added = state.contactFilters?.order ? dateAdded(row) : '';
+            return `
+                <div class="filter-option" style="cursor:pointer;padding:8px;margin:2px 0;border-radius:4px;border:1px solid var(--border);" onclick="goToFilteredContact(${start + offset})">
+                    <strong>${escapeHtml(row.Name || 'No name')}</strong><br>
+                    <small>📞 ${escapeHtml(row.Phone || 'No phone')}</small><br>
+                    <small class="contact-disposition">🟦 ${escapeHtml(row.DISPOSITION || 'No disposition')}</small>
+                    ${added ? `<br><small style="color:var(--subtext)">Added ${added}</small>` : ''}
+                </div>`;
+        }).join('');
+        list.insertAdjacentHTML('beforeend', html);
+        if (list.childElementCount >= contacts.length) list.onscroll = null;
+    }
+    list.onscroll = () => {
+        if (list.scrollTop + list.clientHeight >= list.scrollHeight - 200) appendBatch();
+    };
+    appendBatch();
 }
 
 export function goToFilteredContact(i) {
@@ -372,29 +397,6 @@ export function goToFilteredContact(i) {
     state.currentIndex = i;
     showRow(state.currentIndex);
     updateCurrentPosition();
-}
-
-function performSearch(searchTerm) {
-    const lowerCaseSearchTerm = searchTerm.toLowerCase();
-    if (!lowerCaseSearchTerm) {
-        state.isFilterActive = false;
-        state.filteredData = [];
-        showRow(state.currentIndex);
-        updateCurrentPosition();
-        updateFilterStats();
-        return;
-    }
-
-    state.isFilterActive = true;
-    state.filteredData = state.data.filter((row) => {
-        return Object.values(row).some(val => String(val).toLowerCase().includes(lowerCaseSearchTerm));
-    });
-
-    state.currentIndex = 0;
-    showRow(state.currentIndex);
-    updateCurrentPosition();
-    updateFilterStats();
-    updateFilteredContactsList();
 }
 
 function showRow(index) {
@@ -417,9 +419,10 @@ function showRow(index) {
         dateSent = jsDate.toLocaleDateString();
     }
 
+    const orderLabel = contactOrderLabel();
     container.style.display = 'block';
     container.innerHTML = `
-    ${state.isFilterActive ? '<div style="background:var(--accent);color:white;padding:8px;border-radius:6px;margin-bottom:12px;text-align:center;">🔍 Filtered View</div>' : ''}
+    ${state.isFilterActive ? `<div style="background:var(--accent);color:white;padding:8px;border-radius:6px;margin-bottom:12px;text-align:center;">🔍 Filtered View${orderLabel ? ' · ' + orderLabel : ''}</div>` : ''}
     <div class="row-item"><span class="label">Name:</span><span class="contact-name">${escapeHtml(row.Name || '')}${hasContactDetails(row) ? `
         <button id="viewDetailsBtn" type="button" aria-haspopup="dialog" aria-controls="contactDetailsModal">
             <i data-feather="layers" aria-hidden="true"></i> More details
@@ -605,7 +608,12 @@ function saveDisposition() {
     if (exIdx !== -1) state.historyLog[exIdx] = histEntry;
     else state.historyLog.push(histEntry);
 
-    localStorage.setItem(`userData_${state.currentUser.id}`, JSON.stringify({ history: state.historyLog, dispositions: state.sessionDispositions }));
+    const storageKey = `userData_${state.currentUser.id}`;
+    const userData = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    if (userData.filters?.order) userData.filters.lastLeadId = originalIndex;
+    userData.history = state.historyLog;
+    userData.dispositions = state.sessionDispositions;
+    localStorage.setItem(storageKey, JSON.stringify(userData));
 
     state.lastSavedIndex = state.currentIndex;
     updateHistory();
@@ -618,7 +626,11 @@ function saveDisposition() {
         extractFilterData();
     }
 
-    if (state.isFilterActive) updateFilteredContactsList();
+    if (state.isFilterActive) {
+        const item = document.getElementById('filteredContactsList').children[state.currentIndex];
+        const label = item?.querySelector('.contact-disposition');
+        if (label) label.textContent = `🟦 ${disposition || 'No disposition'}`;
+    }
 
     loadCallbacks();
 }
@@ -701,7 +713,7 @@ function updateCurrentPosition() {
     const el = document.getElementById('currentPosition');
     if (!el) return;
     const currentData = state.isFilterActive ? state.filteredData : state.data;
-    el.textContent = `Contact ${state.currentIndex + 1} of ${currentData.length}`;
+    el.textContent = `Contact ${currentData.length ? state.currentIndex + 1 : 0} of ${currentData.length}`;
 }
 
 function updateHistory() {
@@ -806,12 +818,7 @@ function exportSummaryTXT() {
         Object.keys(state.sessionDispositions).forEach(d => { if (!nonContacts.includes(d)) totalContacts += state.sessionDispositions[d]; });
         text += `\nContacts: ${totalContacts}`;
         if (state.isFilterActive) {
-            const listVal = document.getElementById('filterList').value;
-            const customIdVal = document.getElementById('filterCustomId').value;
-            let filterInfo = [];
-            if (state.selectedDispositions.length) filterInfo.push(`Dispositions: ${state.selectedDispositions.join(', ')}`);
-            if (listVal) filterInfo.push(`List: ${listVal}`);
-            if (customIdVal) filterInfo.push(`Custom ID: ${customIdVal}`);
+            const filterInfo = contactFilterSummary();
 
             text += `\n\n--- FILTER APPLIED ---\n${filterInfo.join('\n')}\nContacts shown: ${state.filteredData.length} of ${state.data.length}`;
         }

@@ -4,7 +4,7 @@ export const state = {
     data: [],
     filteredData: [],
     isFilterActive: false,
-    selectedDispositions: [],
+    contactFilters: null,
     availableDispositions: [],
     currentIndex: 0,
     historyLog: [],
@@ -17,6 +17,8 @@ export const state = {
         this.userToken = null;
         this.data = [];
         this.filteredData = [];
+        this.contactFilters = null;
+        this.isFilterActive = false;
         this.currentIndex = 0;
     }
 };

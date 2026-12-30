@@ -525,6 +525,27 @@ body {
   display: none;
 }
 
+#rightPanel .filter-stats { margin: .75rem 0; }
+#rightPanel .filter-stats small { color: var(--subtext); }
+#rightPanel .filter-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+#rightPanel .filter-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  padding: .6rem .25rem;
+  background: var(--accent-hover);
+  color: white;
+  font: 600 .82rem var(--font-main);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+#rightPanel .filter-btn.secondary { background: var(--card); color: var(--text); }
+#rightPanel .filter-btn:hover { border-color: var(--accent-viewport); }
+#rightPanel .filter-btn svg { width: 1rem; height: 1rem; }
+#filteredContactsList .filter-option:hover { background: var(--accent-light); }
+
 .panel-title,
 .panel-subtitle {
   color: var(--text);
