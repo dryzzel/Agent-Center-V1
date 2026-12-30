@@ -5,7 +5,7 @@ import { prestigeImport } from '../lib/prestige-import.js';
 
 function fixture() {
   const groups = Array.from({ length: 6 }, (_, i) => ({
-    _id: 'Prestige List ' + (i + 1), owners: [i === 5 ? 4 : i + 1], imported: i === 0 ? 1 : 0
+    _id: { list: 'Prestige List ' + (i + 1), agent: i === 5 ? 4 : i + 1 }, count: 10, imported: i === 0 ? 1 : 0
   }));
   const saved = [{ Phone: '+1 (305) 234-1000', 'Email or Second Phone': '305-234-1111', notes: 'keep' }];
   const leads = {
@@ -55,9 +55,22 @@ test('duplicate numbers, changed assignments and ambiguous owners cannot be appr
   const commit = rows => send({ action: 'import', version, rows });
   await assert.rejects(commit([contact(1), contact(1)]), /Duplicate phone/);
   await assert.rejects(commit([{ ...contact(2), 'Email or Second Phone': '3052341111' }]), /existing phone/);
-  groups[0].owners = [4];
+  groups[0]._id.agent = 4;
   await assert.rejects(commit([contact(1)]), /changed/);
-  groups[0].owners.push(3);
-  await assert.rejects(commit([contact(1)]), /unambiguous/);
+  groups.push({ _id: { list: 'Prestige List 1', agent: 3 }, count: 10, imported: 0 });
+  await assert.rejects(commit([contact(1)]), /majority/);
   assert.equal(saved.length, 1);
+});
+
+test('a split list follows its strict majority and discloses the split before approval', async () => {
+  const { send, groups, saved } = fixture();
+  groups[5].count = 2450;
+  groups.push({ _id: { list: 'Prestige List 6', agent: 7 }, count: 1, imported: 0 });
+  groups.push({ _id: { list: 'Prestige List 6', agent: null }, count: 3000, imported: 0 });
+  const preview = await send({ action: 'preview', phones: [] });
+  assert.deepEqual(preview.lists.find(l => l.name === 'Prestige List 6'), {
+    name: 'Prestige List 6', agent: 'Agent 4', owned: 2450, assigned: 2451
+  });
+  await send({ action: 'import', version: preview.version, rows: Array.from({ length: 6 }, (_, i) => contact(i)) });
+  assert.equal(saved.find(l => l.customId === 'Prestige List 6').assignedTo, 4);
 });

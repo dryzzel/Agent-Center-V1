@@ -9,7 +9,9 @@ Whitepages admins review newly purchased contacts before approving the
 transfer. The server endpoint `POST /integrations/whitepages/prestige`
 accepts only the dedicated bearer token. The preview checks numbers and
 resolves the current agent for each of the six Prestige List Custom IDs.
-Each must have one distinct assigned agent. Multiple lists may share an agent.
+The receiving agent must own more than half of the list's assigned records.
+Unassigned leads do not count. The preview shows split assignments and stops
+if there is no majority. Multiple lists may share an agent.
 
 The import checks the roster and phones again and only inserts new leads.
 It alternates among the six lists starting with the fewest prior automated
